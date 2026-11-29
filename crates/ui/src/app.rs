@@ -63,6 +63,9 @@ pub struct App {
     /// On e-paper boards: the picture the panel shows and a counter that
     /// changes with it, for the web app.
     pub(crate) shown_frame: Option<(u64, crate::present::Frame)>,
+    /// Counts commands and actions that may have changed what is shown, so
+    /// the e-paper presenter can skip drawing when nothing did.
+    changes: u64,
 }
 
 impl App {
@@ -93,7 +96,21 @@ impl App {
             refresh_requested: false,
             effects: Vec::new(),
             shown_frame: None,
+            changes: 0,
         }
+    }
+
+    /// Changes whenever a command or an action may have changed what is
+    /// shown. [`App::tick`] changes the app on its own too (rotation,
+    /// expiring items, night mode); a presenter that relies on this must
+    /// compare those as well.
+    #[must_use]
+    pub const fn changes(&self) -> u64 {
+        self.changes
+    }
+
+    pub(crate) const fn note_change(&mut self) {
+        self.changes = self.changes.wrapping_add(1);
     }
 
     // ------------------------------------------------------------ accessors
@@ -371,6 +388,7 @@ impl App {
     /// web app or MQTT. It lights the screen and pauses rotation; on a dark
     /// screen it does nothing else.
     pub fn act(&mut self, action: Action, env: &Env) {
+        self.note_change();
         let now = env.now_ms;
         let dark = self.is_dark();
         self.wake(now);

@@ -1,3 +1,5 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use embedded_graphics::pixelcolor::{Rgb565, RgbColor};
 
 use crate::{
@@ -9,6 +11,11 @@ use crate::{
 /// A partial refresh leaves a faint trace of what was there before. After
 /// this many, the next refresh is a full one (black, white, picture).
 pub const FULL_EVERY: u32 = 30;
+
+/// While nothing that [`inputs_key`] compares changes, the picture is
+/// still drawn this often, for what it leaves out (countdown seconds, an
+/// item's age turning to the next minute).
+pub const RECHECK_MS: u64 = 10_000;
 
 /// One picture, one bit per pixel (set = black), upright.
 #[derive(Clone, PartialEq, Eq)]
@@ -104,6 +111,24 @@ impl App {
     }
 }
 
+/// What the picture depends on, cheap to compare: the app's commands and
+/// actions, the minute, the network, and what [`App::tick`] changes on its
+/// own.
+fn inputs_key(app: &App, env: &Env) -> u64 {
+    let mut h = DefaultHasher::new();
+    app.changes().hash(&mut h);
+    env.local
+        .map(|l| (l.year, l.month, l.day, l.hour, l.minute))
+        .hash(&mut h);
+    env.net.hash(&mut h);
+    env.mqtt.hash(&mut h);
+    app.view().hash(&mut h);
+    app.feed().len().hash(&mut h);
+    app.weather().is_some().hash(&mut h);
+    (app.is_night(), app.is_asleep(), app.backlight()).hash(&mut h);
+    h.finish()
+}
+
 /// 4x4 ordered dither: whether this pixel of a colour comes out black.
 fn dark(px: Rgb565, col: usize, row: usize) -> bool {
     const BAYER: [[u16; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
@@ -135,6 +160,10 @@ pub struct FramePresenter {
     /// How the display is turned now; a change needs a full refresh, as
     /// the upright frame stays the same.
     upside_down: bool,
+    /// [`inputs_key`] when the picture was last drawn, and when to draw it
+    /// again anyway.
+    drawn_for: Option<u64>,
+    recheck_at_ms: u64,
 }
 
 impl FramePresenter {
@@ -149,6 +178,8 @@ impl FramePresenter {
             partials: 0,
             force_full: false,
             upside_down: false,
+            drawn_for: None,
+            recheck_at_ms: 0,
         }
     }
 
@@ -186,6 +217,10 @@ impl FramePresenter {
     /// The frame to show now and how, or `None` when the display already
     /// shows it. Assumes the refresh then happens; if it fails, call
     /// [`FramePresenter::force_full`].
+    ///
+    /// Drawing the whole picture takes the CPU far longer than comparing,
+    /// so it is only drawn when its inputs changed, or every
+    /// [`RECHECK_MS`].
     pub fn next(&mut self, app: &mut App, env: &Env) -> Option<(Frame, Refresh)> {
         if app.take_refresh() {
             self.force_full = true;
@@ -195,6 +230,12 @@ impl FramePresenter {
             self.upside_down = upside_down;
             self.force_full = true;
         }
+        let key = inputs_key(app, env);
+        if !self.force_full && self.drawn_for == Some(key) && env.now_ms < self.recheck_at_ms {
+            return None;
+        }
+        self.drawn_for = Some(key);
+        self.recheck_at_ms = env.now_ms + RECHECK_MS;
         let frame = self.render(app, env);
         let refresh = self.refresh_for(&frame)?;
         Some((frame, refresh))
@@ -308,6 +349,61 @@ mod tests {
         // The top row is stored last.
         assert_eq!(bmp[62 + 36 * 791], 0x80);
         assert_eq!(bmp[62], 0);
+    }
+
+    #[test]
+    fn unchanged_inputs_skip_drawing_until_the_recheck() {
+        let mut a = app();
+        let mut p = FramePresenter::new(1000);
+        let mut e = env();
+        assert!(p.next(&mut a, &e).is_some());
+        // Changed behind the presenter's back: no command, no action.
+        a.settings.theme = ThemeKind::Dark;
+        e.now_ms += RECHECK_MS - 1;
+        assert!(
+            p.next(&mut a, &e).is_none(),
+            "not drawn: nothing it compares changed"
+        );
+        e.now_ms += 1;
+        assert!(p.next(&mut a, &e).is_some(), "drawn at the recheck");
+    }
+
+    #[test]
+    fn commands_actions_and_the_minute_redraw_at_once() {
+        let mut a = app();
+        let mut p = FramePresenter::new(1000);
+        let mut e = env();
+        assert!(p.next(&mut a, &e).is_some());
+        assert!(p.next(&mut a, &e).is_none());
+
+        let item = serde_json::from_str(r#"{"text":"Kitchen window open"}"#).unwrap();
+        let put = crate::command::Command::PutItem {
+            id: "window".into(),
+            item,
+        };
+        crate::command::execute(&mut a, &e, put).unwrap();
+        assert!(p.next(&mut a, &e).is_some(), "a new item");
+
+        crate::command::execute(&mut a, &e, crate::command::Command::State).unwrap();
+        assert!(p.next(&mut a, &e).is_none(), "reading changes nothing");
+
+        // Drawn, though paging the single portrait page shows the same.
+        let drawn_for = p.drawn_for;
+        a.act(Action::Next, &e);
+        p.next(&mut a, &e);
+        assert_ne!(p.drawn_for, drawn_for, "a button");
+
+        if let Some(l) = e.local.as_mut() {
+            l.minute += 1;
+        }
+        assert!(p.next(&mut a, &e).is_some(), "the clock");
+
+        let drawn_for = p.drawn_for;
+        e.net = crate::model::NetState::Connecting {
+            ssid: "home".into(),
+        };
+        p.next(&mut a, &e);
+        assert_ne!(p.drawn_for, drawn_for, "the network");
     }
 
     #[test]
