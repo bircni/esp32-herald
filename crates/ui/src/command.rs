@@ -75,6 +75,9 @@ pub enum Command {
         ssid: String,
         password: String,
     },
+    /// Nothing to do: an empty MQTT payload, which only clears a retained
+    /// message on the broker, on a topic that holds nothing here.
+    Nothing,
 }
 
 /// A feed item as sent by other machines. Plain text instead of JSON is
@@ -298,6 +301,7 @@ pub fn execute(app: &mut App, env: &Env, command: Command) -> Result<Reply, Reje
             ok()
         }
         Command::SetWifi { ssid, password } => set_wifi(app, ssid, password)?,
+        Command::Nothing => ok(),
     };
     Ok(Reply::Json(json!({ "ok": done })))
 }

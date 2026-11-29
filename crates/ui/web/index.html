@@ -530,9 +530,9 @@ async function loadLog(){try{const r=await fetch("/api/log",{headers:hdr()}),t=a
 // Topic reference
 let refKey="";
 function renderRef(){
-  const p=S.mqtt_prefix||"herald",h=(settings&&settings.mqtt_host)||"BROKER",n=S.hostname||"herald";if(refKey===p+h+n)return;refKey=p+h+n;
-  const P=esc(p),H=esc(h),N=esc(n),row=(t,pl,e)=>`<tr><td><code>${P}/${t}</code></td><td>${pl}</td><td>${e}</td></tr>`;
-  $("ref").innerHTML=`<p class="muted">With your prefix <code>${P}</code>. Every display on this prefix reads <code>data</code> and <code>cmd</code>; each reports under <code>state/</code> and its host name, so commands never come back as readings. Send data, such as an open window, as retained messages so it comes back after a restart; send commands not retained.</p>
+  const p=S.mqtt_prefix||"herald",h=(settings&&settings.mqtt_host)||"BROKER";if(refKey===p+h)return;refKey=p+h;
+  const P=esc(p),H=esc(h),row=(t,pl,e)=>`<tr><td><code>${P}/${t}</code></td><td>${pl}</td><td>${e}</td></tr>`;
+  $("ref").innerHTML=`<p class="muted">With your prefix <code>${P}</code>, which belongs to this display alone; give each display its own. It reads <code>data</code> and <code>cmd</code> and reports under <code>state</code>, so commands never come back as readings. An empty payload clears a retained message and is never an error. Send data, such as an open window, as retained messages so it comes back after a restart; send commands not retained.</p>
 <div class="tbl"><table><tr><th>Topic</th><th>Payload</th><th>Effect</th></tr>
 <tr><th colspan="3">Data, usually retained</th></tr>
 ${row("data/item/&lt;id&gt;","text, or item JSON","adds or updates the item; empty removes it")}
@@ -543,12 +543,12 @@ ${row("cmd/clear","anything","empties the feed")}
 ${row("cmd/screen","<code>home</code>, <code>forecast</code>, <code>calendar</code> or a screen name","switches what the display shows")}
 ${row("cmd/settings","any settings, e.g. <code>{\"rotate\":true}</code>","changes only those settings")}
 <tr><th colspan="3">Published by this display</th></tr>
-${row(`state/${N}/status`,"<code>online</code> or <code>offline</code>","retained; offline is the last will")}
-${row(`state/${N}/state`,"state JSON","when it changes")}
-${row(`state/${N}/settings`,"settings JSON, without passwords","when they change")}
-${row(`state/${N}/screen`,"view or screen name","when the display switches")}
-${row(`state/${N}/error`,"<code>{topic, status, error, payload}</code>","why a message was rejected")}
-${row(`state/${N}/log`,"text","warnings and errors")}
+${row("state/status","<code>online</code> or <code>offline</code>","retained; offline is the last will")}
+${row("state/state","state JSON","when it changes")}
+${row("state/settings","settings JSON, without passwords","when they change")}
+${row("state/screen","view or screen name","when the display switches")}
+${row("state/error","<code>{topic, status, error, payload}</code>","why a message was rejected")}
+${row("state/log","text","warnings and errors")}
 </table></div>
 <h3>Item</h3><p class="muted small">Plain text works, or JSON where only <code>text</code> is needed. Colour: <code>red</code>, <code>yellow</code>, <code>blue</code>, <code>green</code>, <code>grey</code>, <code>#RRGGBB</code> or <code>[r,g,b]</code>. <code>since</code> is the Unix time the state began, <code>age</code> how long it has lasted, <code>ttl</code> removes it after that many seconds.</p>
 <pre><code>{"text": "Kitchen window open", "color": "red", "icon": "window",
