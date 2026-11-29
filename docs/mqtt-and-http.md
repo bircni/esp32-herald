@@ -11,15 +11,15 @@ alongside; both go through the same `Transport` trait
 
 Topics come in three groups, so whatever goes to the device never shares a
 topic with what comes from it, and a sender does not get its own commands
-back as readings. Several displays can share one prefix: they all read
-`data` and `cmd`, and each reports under its own host name.
+back as readings. A prefix belongs to one display: give each display its
+own, e.g. `b19/hall` and `b19/office`.
 
 Data, usually sent retained so the broker hands it over again after a restart:
 
 | Topic | Payload | Effect |
 |---|---|---|
 | `<prefix>/data/item/<id>` | item JSON, or plain text | Adds or replaces the item |
-| `<prefix>/data/item/<id>` | empty | Removes the item |
+| `<prefix>/data/item/<id>` | empty | Removes the item, if there is one |
 | `<prefix>/data/screen/<name>` | screen JSON | Adds or replaces a custom screen; empty removes it |
 | `<prefix>/data/weather` | weather JSON, see [Weather](#weather) | Replaces the weather; empty removes it |
 
@@ -35,7 +35,12 @@ The device shows whatever arrives; it does not look at whether the broker
 kept a message. To remove an item for good, send the empty payload retained
 too, or the broker keeps handing out the old one.
 
-Each display publishes under `<prefix>/state/<hostname>/`:
+An empty payload is how a retained message is cleared, so it is never
+rejected: on any topic it removes what the topic holds, or does nothing
+(an item that is not in the feed, `cmd/screen`, `cmd/settings`, a topic the
+device does not know). `cmd/clear` empties the feed with any payload.
+
+The display publishes under `<prefix>/state/`:
 
 - `status`: `online`, retained; `offline` as last will. The only retained one.
 - `state`: version, view, network, number of items; when it changes.
@@ -43,12 +48,13 @@ Each display publishes under `<prefix>/state/<hostname>/`:
   change.
 - `screen`: the name of the view or screen on the display; when it switches.
 - `error`: when a message is rejected, `{topic, status, error, payload}`, so
-  the sender can see why (`mosquitto_sub -t '<prefix>/state/+/error'`).
+  the sender can see why (`mosquitto_sub -t '<prefix>/state/error'`).
 - `log`: the device's warnings and errors.
 
 Nothing is published on a timer. After connecting, `state`, `settings` and
-`screen` go out once. Older versions used `<prefix>/state` and
-`<prefix>/status`; the device clears both on connecting.
+`screen` go out once. Older versions used `<prefix>/state`,
+`<prefix>/status` and `<prefix>/state/<hostname>/status`; the device clears
+them on connecting.
 
 The HTTP token does not apply to MQTT; the broker's login does.
 

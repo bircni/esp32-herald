@@ -6,7 +6,9 @@
 //! The platforms own the MQTT client; this module maps topics to commands and
 //! decides what to publish.
 //!
-//! To the device, shared by every display on the prefix:
+//! One prefix belongs to one display.
+//!
+//! To the device:
 //!
 //! | Topic                       | Payload                              |
 //! |-----------------------------|--------------------------------------|
@@ -18,9 +20,11 @@
 //! | `<prefix>/cmd/settings`     | any subset of the settings           |
 //!
 //! Whatever arrives is shown; the device does not care whether the broker
-//! kept a message (retained) or it was just sent.
+//! kept a message (retained) or it was just sent. An empty payload is how
+//! a retained message is cleared, so it is never rejected: it removes what
+//! the topic holds, or does nothing.
 //!
-//! From the device, under `<prefix>/state/<hostname>/`: `status` (`online`,
+//! From the device, under `<prefix>/state/`: `status` (`online`,
 //! or `offline` as last will; the only retained one), `state`, `settings`
 //! and `screen` (each published when it changes), `error` (why a message
 //! was rejected, see [`error_payload`]) and `log` (warnings and errors).
@@ -47,7 +51,8 @@ pub struct Config {
     pub user: String,
     pub password: String,
     pub prefix: String,
-    /// Names this device's own topics under `<prefix>/state/`.
+    /// Only for clearing the retained status of older versions, which
+    /// published under `<prefix>/state/<hostname>/`.
     pub hostname: String,
 }
 
@@ -82,7 +87,7 @@ impl Config {
 
     /// One of this device's own topics.
     fn own(&self, name: &str) -> String {
-        format!("{}/state/{}/{name}", self.prefix, self.hostname)
+        format!("{}/state/{name}", self.prefix)
     }
 
     /// Where a custom screen lives, retained.
@@ -117,9 +122,13 @@ impl Config {
     /// Retained topics of older versions, cleared on connecting so they
     /// do not linger on the broker.
     #[must_use]
-    pub fn old_topics(&self) -> [String; 2] {
+    pub fn old_topics(&self) -> [String; 3] {
         let p = &self.prefix;
-        [format!("{p}/state"), format!("{p}/status")]
+        [
+            format!("{p}/state"),
+            format!("{p}/status"),
+            format!("{p}/state/{}/status", self.hostname),
+        ]
     }
 
     #[must_use]
@@ -151,7 +160,7 @@ struct ScreenPayload {
 impl Transport for Mqtt {
     type Message<'a> = Message<'a>;
 
-    fn decode(&self, _app: &App, msg: &Message<'_>) -> Result<Command, Rejection> {
+    fn decode(&self, app: &App, msg: &Message<'_>) -> Result<Command, Rejection> {
         if msg.payload.len() > MAX_PAYLOAD {
             return Err(reject(413, "payload too large"));
         }
@@ -161,19 +170,26 @@ impl Transport for Mqtt {
             .and_then(|t| t.strip_prefix('/'))
             .ok_or_else(|| reject(404, format!("not our topic: {}", msg.topic)))?;
 
+        let blank = is_blank(msg.payload);
         if let Some(id) = topic.strip_prefix("data/item/") {
+            if blank {
+                // Senders clear items that were never set, and ids this
+                // device would not take; neither is worth an error.
+                let held = app.feed().iter().any(|item| item.id == id);
+                return Ok(if held {
+                    Command::DeleteItem(id.into())
+                } else {
+                    Command::Nothing
+                });
+            }
             check_item_id(id)?;
-            return Ok(if is_blank(msg.payload) {
-                Command::DeleteItem(id.into())
-            } else {
-                Command::PutItem {
-                    id: id.into(),
-                    item: parse_item(msg.payload)?,
-                }
+            return Ok(Command::PutItem {
+                id: id.into(),
+                item: parse_item(msg.payload)?,
             });
         }
         if let Some(name) = topic.strip_prefix("data/screen/") {
-            return Ok(if is_blank(msg.payload) {
+            return Ok(if blank {
                 Command::DeleteScreen {
                     name: name.into(),
                     publish: false,
@@ -188,9 +204,12 @@ impl Transport for Mqtt {
             });
         }
         match topic {
-            "data/weather" if is_blank(msg.payload) => Ok(Command::SetWeather(None)),
+            "data/weather" if blank => Ok(Command::SetWeather(None)),
             "data/weather" => Ok(Command::SetWeather(Some(parse_json(msg.payload)?))),
             "cmd/clear" => Ok(Command::ClearItems),
+            // Clearing a retained command, or a topic this version does
+            // not know, asks for nothing.
+            _ if blank => Ok(Command::Nothing),
             "cmd/screen" => {
                 let text = std::str::from_utf8(msg.payload)
                     .map_err(|_| reject(400, "screen must be text"))?
@@ -474,13 +493,13 @@ mod tests {
             ("home/herald/data/item/a b", r#"{"text":"x"}"#, 400),
             ("home/herald/data/item/x", r#"{"text": broken"#, 400),
             ("home/herald/data/screen/x", r#"{"widgets":[]}"#, 400),
-            ("home/herald/nope", "", 404),
-            ("home/herald/cmd/nope", "", 404),
+            ("home/herald/nope", "x", 404),
+            ("home/herald/cmd/nope", "x", 404),
             ("home/herald/cmd/settings", r#"{"nope":1}"#, 400),
             // Topics of older versions, and the device's own.
             ("home/herald/item/x", r#"{"text":"x"}"#, 404),
             ("home/herald/view", "home", 404),
-            ("home/herald/state/herald/screen", "home", 404),
+            ("home/herald/state/screen", "home", 404),
         ] {
             let got = send(&mut a, 0, topic, payload).unwrap_err();
             assert_eq!(got.status, status, "{topic} {payload}: {got:?}");
@@ -493,6 +512,33 @@ mod tests {
             413
         );
         assert!(a.feed().is_empty());
+    }
+
+    #[test]
+    fn empty_payloads_are_never_rejected() {
+        let mut a = app();
+        send(&mut a, 0, "home/herald/data/item/door", "Front door open").unwrap();
+        send(&mut a, 0, "home/herald/cmd/screen", "forecast").unwrap();
+        for topic in [
+            // Items that were never set, as senders clear them all.
+            "home/herald/data/item/never",
+            "home/herald/data/item/a b",
+            "home/herald/data/item/",
+            "home/herald/data/screen/never",
+            "home/herald/data/weather",
+            "home/herald/cmd/screen",
+            "home/herald/cmd/settings",
+            "home/herald/cmd/nope",
+            "home/herald/nope",
+        ] {
+            for payload in ["", " \n"] {
+                let got = send(&mut a, 0, topic, payload);
+                assert!(got.is_ok(), "{topic} {payload:?}: {got:?}");
+            }
+        }
+        assert_eq!(a.feed()[0].id, "door", "other items stay");
+        assert_eq!(a.view(), crate::model::ViewId::Forecast, "view stays");
+        assert_eq!(*a.settings(), Settings::default(), "settings stay");
     }
 
     #[test]
@@ -543,11 +589,14 @@ mod tests {
             ]
         );
         assert_eq!(c.screen_topic("air"), "herald/data/screen/air");
-        assert_eq!(c.status_topic(), "herald/state/hall/status");
-        assert_eq!(c.error_topic(), "herald/state/hall/error");
-        assert_eq!(c.log_topic(), "herald/state/hall/log");
-        assert_eq!(c.report_topic(Report::Screen), "herald/state/hall/screen");
-        assert_eq!(c.old_topics(), ["herald/state", "herald/status"]);
+        assert_eq!(c.status_topic(), "herald/state/status");
+        assert_eq!(c.error_topic(), "herald/state/error");
+        assert_eq!(c.log_topic(), "herald/state/log");
+        assert_eq!(c.report_topic(Report::Screen), "herald/state/screen");
+        assert_eq!(
+            c.old_topics(),
+            ["herald/state", "herald/status", "herald/state/hall/status"]
+        );
     }
 
     #[test]

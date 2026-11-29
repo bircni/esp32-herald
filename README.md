@@ -97,8 +97,8 @@ mosquitto_pub -h broker.lan -r -t herald/data/item/window.kitchen \
   -m '{"text":"Kitchen window open","color":"red","icon":"window"}'
 ```
 
-Each display reports its status, state, settings and current screen under
-`herald/state/<hostname>/`. The web app's Connections page lists every topic
+Each display needs its own prefix. It reports its status, state, settings
+and current screen under `herald/state/`. The web app's Connections page lists every topic
 with your prefix filled in.
 
 ## Documentation
