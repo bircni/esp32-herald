@@ -80,6 +80,21 @@ pub enum Command {
     Nothing,
 }
 
+impl Command {
+    /// Everything but reading, which the web app does every second.
+    const fn may_change_the_picture(&self) -> bool {
+        !matches!(
+            self,
+            Self::Page
+                | Self::State
+                | Self::GetSettings
+                | Self::GetItems
+                | Self::GetScreens
+                | Self::GetLog
+        )
+    }
+}
+
 /// A feed item as sent by other machines. Plain text instead of JSON is
 /// taken as `text`, see [`parse_item`].
 #[derive(Debug, PartialEq, Eq, Deserialize)]
@@ -208,6 +223,9 @@ const fn ok() -> Value {
 /// # Errors
 /// When the command's content is invalid or cannot be carried out.
 pub fn execute(app: &mut App, env: &Env, command: Command) -> Result<Reply, Rejection> {
+    if command.may_change_the_picture() {
+        app.note_change();
+    }
     let done = match command {
         Command::Page => {
             return Ok(Reply::Asset {

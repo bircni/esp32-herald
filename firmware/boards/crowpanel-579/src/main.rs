@@ -11,14 +11,17 @@ mod epd;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use esp_idf_svc::hal::{
-    delay::FreeRtos,
-    gpio::{AnyIOPin, PinDriver, Pull},
-    spi::{
-        Dma, SpiDeviceDriver, SpiDriver,
-        config::{Config as SpiConfig, DriverConfig},
+use esp_idf_svc::{
+    hal::{
+        delay::FreeRtos,
+        gpio::{AnyIOPin, PinDriver, Pull},
+        spi::{
+            Dma, SpiDeviceDriver, SpiDriver,
+            config::{Config as SpiConfig, DriverConfig},
+        },
+        units::Hertz,
     },
-    units::Hertz,
+    sys,
 };
 use herald_esp::Shared;
 use ui::{
@@ -68,6 +71,7 @@ fn main() -> Result<()> {
         (PinDriver::input(p.pins.gpio5, Pull::Up)?, Action::Home),
         (PinDriver::input(p.pins.gpio6, Pull::Up)?, Action::Previous),
     ]);
+    keep_pins_in_sleep()?;
 
     let board = CrowPanel {
         epd,
@@ -77,6 +81,24 @@ fn main() -> Result<()> {
         next_render: Instant::now(),
     };
     herald_esp::run(board, p.modem, start)
+}
+
+/// Every pin the board uses, see `board.rs`.
+const PINS: [i32; 12] = [7, 12, 11, 45, 46, 47, 48, 1, 2, 4, 5, 6];
+
+/// In light sleep, ESP-IDF switches every pin to its sleep configuration,
+/// which isolates it: the panel would lose power and its control lines
+/// would float. These pins keep their normal configuration instead.
+#[expect(
+    unsafe_code,
+    reason = "sleep configuration is set through the ESP-IDF C API"
+)]
+fn keep_pins_in_sleep() -> Result<()> {
+    for pin in PINS {
+        // SAFETY: plain register writes for a valid GPIO number.
+        sys::esp!(unsafe { sys::gpio_sleep_sel_dis(pin) })?;
+    }
+    Ok(())
 }
 
 struct CrowPanel {
@@ -90,6 +112,7 @@ impl herald_esp::Board for CrowPanel {
     /// Button polling interval.
     const TICK: Duration = Duration::from_millis(20);
     const PROFILE: Profile = Profile::CROWPANEL_579;
+    const LIGHT_SLEEP: bool = true;
 
     fn input(&mut self, app: &mut App, env: &Env) {
         for action in self.buttons.poll() {

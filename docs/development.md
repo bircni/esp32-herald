@@ -184,7 +184,14 @@ qemu-system-xtensa -nographic -machine esp32 \
 - **WiFi buffers stay at ESP-IDF's defaults.** Cutting them and turning off
   A-MPDU to save RAM made access points queue frames for seconds.
 - **UI on the second core.** The main task, which runs the UI loop, is pinned
-  to core 1, away from WiFi and TCP/IP on core 0; modem power saving is off.
+  to core 1, away from WiFi and TCP/IP on core 0.
+- **Power saving, always connected.** WiFi modem sleep (the radio wakes for
+  each DTIM beacon; pings went from ~30 to ~90 ms on average), the CPU
+  between 80 and 240 MHz, and on the e-paper board automatic light sleep
+  between ticks, with the board's pins kept as they are while asleep
+  (`gpio_sleep_sel_dis`). Measured with `CONFIG_PM_PROFILING` on the
+  e-paper board: 56% of the time in light sleep. The TFT board does not
+  light-sleep: its backlight PWM and touch polling need the clocks running.
 - **Host name.** Sent to the router over DHCP, so a router that registers DHCP
   names resolves it under the local domain. mDNS answers `<hostname>.local`
   as well (ESP-IDF's `espressif/mdns` component).

@@ -163,7 +163,7 @@ fn run_station(
     }))?;
     let mut naming = Naming::default();
     naming.apply(shared, wifi);
-    keep_radio_awake()?;
+    save_radio_power()?;
     wifi.start()?;
     let _server = serve(shared)?;
     let mut time = TimeSync::default();
@@ -201,13 +201,14 @@ fn run_station(
     }
 }
 
-/// Modem power saving lets the radio sleep between beacons and delays
-/// incoming requests by up to seconds. The board runs on USB power, so the
-/// radio stays awake, set before `WiFi` starts.
+/// Modem power saving: the radio sleeps between beacons and wakes for each
+/// DTIM beacon, so incoming packets wait up to one DTIM interval (about
+/// 100-300 ms on most access points). The radio is the largest consumer
+/// after the backlight. Set before `WiFi` starts.
 #[expect(unsafe_code, reason = "power saving is set through the ESP-IDF C API")]
-fn keep_radio_awake() -> Result<()> {
+fn save_radio_power() -> Result<()> {
     // SAFETY: called after the WiFi driver was initialised by `EspWifi::new`.
-    sys::esp!(unsafe { sys::esp_wifi_set_ps(sys::wifi_ps_type_t_WIFI_PS_NONE) })?;
+    sys::esp!(unsafe { sys::esp_wifi_set_ps(sys::wifi_ps_type_t_WIFI_PS_MIN_MODEM) })?;
     Ok(())
 }
 

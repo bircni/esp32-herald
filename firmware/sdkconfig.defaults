@@ -7,8 +7,12 @@ CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
 CONFIG_FREERTOS_IDLE_TASK_STACKSIZE=4096
 CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=8192
 
-# Full speed; the boards run on USB power.
+# Full speed when busy. Power management (set up in `run.rs`) lowers the
+# clock while idle and, on boards that allow it, sleeps between ticks;
+# tickless idle lets FreeRTOS sleep through its ticks.
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_PM_ENABLE=y
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
 
 # 1 ms tick so short sleeps in the UI loop are accurate.
 CONFIG_FREERTOS_HZ=1000

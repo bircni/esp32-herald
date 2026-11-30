@@ -32,6 +32,11 @@ pub trait Board {
     const PROFILE: Profile;
     /// Whether to start `WiFi` (off for emulators without a radio).
     const NETWORK: bool = true;
+    /// Whether the chip may light-sleep between ticks, `WiFi` staying
+    /// connected. Only for boards whose pins hold their state while asleep
+    /// (see `gpio_sleep_sel_dis`) and that need no clock running for their
+    /// outputs, such as a PWM backlight.
+    const LIGHT_SLEEP: bool = false;
 
     /// Reads the input and advances the app: calls [`App::tick`] once.
     fn input(&mut self, app: &mut App, env: &Env);
@@ -96,6 +101,9 @@ where
     B: Board,
     M: WifiModemPeripheral + Send + 'static,
 {
+    if let Err(e) = save_power(B::LIGHT_SLEEP) {
+        log::warn!("power management: {e}");
+    }
     let Start {
         sysloop,
         nvs,
@@ -152,6 +160,32 @@ where
         let rest = B::TICK.saturating_sub(busy);
         FreeRtos::delay_ms(rest.as_millis().max(1) as u32);
     }
+}
+
+/// Fastest and slowest CPU clock. 80 MHz keeps the APB clock, which drives
+/// SPI, PWM and the UART, at its usual speed.
+const CPU_MAX_MHZ: i32 = 240;
+const CPU_MIN_MHZ: i32 = 80;
+
+/// Runs the CPU slower while idle and, with `light_sleep`, lets it sleep
+/// between ticks. Drivers hold the full speed while they need it.
+#[expect(
+    unsafe_code,
+    reason = "power management is set through the ESP-IDF C API"
+)]
+fn save_power(light_sleep: bool) -> Result<()> {
+    let config = sys::esp_pm_config_t {
+        max_freq_mhz: CPU_MAX_MHZ,
+        min_freq_mhz: CPU_MIN_MHZ,
+        light_sleep_enable: light_sleep,
+    };
+    // SAFETY: `config` outlives the call, which copies it.
+    sys::esp!(unsafe { sys::esp_pm_configure(std::ptr::from_ref(&config).cast()) })?;
+    log::info!(
+        "power: {CPU_MIN_MHZ}-{CPU_MAX_MHZ} MHz, light sleep {}",
+        if light_sleep { "on" } else { "off" }
+    );
+    Ok(())
 }
 
 /// Loop timing since the last log line.
