@@ -24,7 +24,9 @@ use crate::{
 /// Screens kept at once.
 pub const MAX_SCREENS: usize = 8;
 /// Widgets on one screen.
-pub const MAX_WIDGETS: usize = 6;
+pub const MAX_WIDGETS: usize = 12;
+/// Most columns and rows of a grid.
+pub const GRID_MAX: u8 = 4;
 /// Rows of a list, tiles of a grid.
 pub const MAX_ROWS: usize = 6;
 /// Values of a chart.
@@ -62,7 +64,48 @@ pub struct Screen {
         skip_serializing_if = "Option::is_none"
     )]
     pub lifetime: Option<u32>,
+    /// Columns and rows to place the widgets in; without, they are laid
+    /// out by count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<Grid>,
     pub widgets: Vec<Widget>,
+    /// Where each widget goes, from its `span` and `frame` in the
+    /// template; empty means the defaults.
+    #[serde(skip)]
+    pub places: Vec<Place>,
+}
+
+/// A grid for a screen's widgets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grid {
+    pub cols: u8,
+    pub rows: u8,
+}
+
+/// How a widget sits in the grid. In a template these are the widget's
+/// `span` (`[columns, rows]`) and `frame` (`false` drops its card).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub span: (u8, u8),
+    pub frame: bool,
+}
+
+impl Default for Place {
+    fn default() -> Self {
+        Self {
+            span: (1, 1),
+            frame: true,
+        }
+    }
+}
+
+impl Screen {
+    /// Where widget `i` goes.
+    #[must_use]
+    pub fn place(&self, i: usize) -> Place {
+        self.places.get(i).copied().unwrap_or_default()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -182,6 +225,18 @@ pub enum Widget {
     Clock,
     /// The current weather.
     Weather,
+    /// Today's weekday and date.
+    Date,
+    /// The next hours of the forecast.
+    Hours,
+    /// The next days of the forecast.
+    Days,
+    /// The feed, as many items as fit.
+    Feed,
+    /// This month, today marked.
+    Month,
+    /// Sunrise and sunset.
+    Sun,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -275,6 +330,22 @@ impl Screen {
         for (i, w) in self.widgets.iter().enumerate() {
             w.validate().map_err(|e| format!("widget {}: {e}", i + 1))?;
         }
+        if let Some(g) = self.grid {
+            if !(1..=GRID_MAX).contains(&g.cols) || !(1..=GRID_MAX).contains(&g.rows) {
+                return Err(format!("a grid has 1 to {GRID_MAX} columns and rows"));
+            }
+            for i in 0..self.widgets.len() {
+                let (w, h) = self.place(i).span;
+                if !(1..=g.cols).contains(&w) || !(1..=g.rows).contains(&h) {
+                    return Err(format!(
+                        "widget {}: span {w}x{h} does not fit the {}x{} grid",
+                        i + 1,
+                        g.cols,
+                        g.rows
+                    ));
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -352,7 +423,14 @@ impl Widget {
                 check_len("label", label, LABEL_MAX)?;
                 check_len("value", value, LABEL_MAX)
             }
-            Self::Clock | Self::Weather => Ok(()),
+            Self::Clock
+            | Self::Weather
+            | Self::Date
+            | Self::Hours
+            | Self::Days
+            | Self::Feed
+            | Self::Month
+            | Self::Sun => Ok(()),
         }
     }
 }
@@ -572,7 +650,8 @@ impl Screens {
 
 /// Hash of what is drawn, for redraw keys.
 fn content_key(screen: &Screen) -> i64 {
-    crate::gfx::str_key(&serde_json::to_string(screen).unwrap_or_default())
+    let json = serde_json::to_string(screen).unwrap_or_default();
+    crate::gfx::str_key(&format!("{json}{:?}", screen.places))
 }
 
 /// The parts of a screen besides its widgets.
@@ -583,6 +662,107 @@ struct Head {
     title: String,
     #[serde(default, deserialize_with = "opt_number")]
     lifetime: Option<u32>,
+    #[serde(default)]
+    grid: Option<Grid>,
+}
+
+/// Takes a widget's `span` and `frame` out of its JSON.
+fn take_place(fields: &mut serde_json::Map<String, Value>) -> Result<Place, String> {
+    let mut place = Place::default();
+    if let Some(span) = fields.remove("span") {
+        let pair: [u8; 2] = serde_json::from_value(span)
+            .map_err(|_| "span is [columns, rows], e.g. [2, 1]".to_owned())?;
+        place.span = pair.into();
+    }
+    if let Some(frame) = fields.remove("frame") {
+        place.frame = frame
+            .as_bool()
+            .ok_or_else(|| "frame is true or false".to_owned())?;
+    }
+    Ok(place)
+}
+
+/// Fields whose value may be a list of rules instead of one choice.
+const RULED: [&str; 2] = ["icon", "color"];
+
+/// Replaces rule lists in `icon` and `color` with the first rule that
+/// matches, e.g. `[{"below": 0, "icon": "snow"}, {"above": 25, "icon":
+/// "sun"}, {"icon": "cloud"}]`. A rule compares the widget's `value`, or
+/// its own `of` (usually a placeholder), with `below`, `above` or `is`;
+/// a rule without a condition always matches. Without a match the field
+/// is left out.
+fn apply_rules(fields: &mut serde_json::Map<String, Value>) {
+    let value = fields.get("value").cloned();
+    for field in RULED {
+        let Some(Value::Array(rules)) = fields.get(field) else {
+            continue;
+        };
+        let chosen = rules.iter().find_map(|rule| {
+            let subject = rule.get("of").or(value.as_ref())?;
+            matches(rule, subject).then(|| rule.get(field).cloned())?
+        });
+        match chosen {
+            Some(v) => fields.insert(field.to_owned(), v),
+            None => fields.remove(field),
+        };
+    }
+}
+
+fn matches(rule: &Value, subject: &Value) -> bool {
+    let number = match subject {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse::<f64>().ok(),
+        Value::Null | Value::Bool(_) | Value::Array(_) | Value::Object(_) => None,
+    };
+    let text = match subject {
+        Value::String(s) => Some(s.as_str()),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_) => {
+            None
+        }
+    };
+    let limit = |key| rule.get(key).and_then(Value::as_f64);
+    limit("below").is_none_or(|b| number.is_some_and(|n| n < b))
+        && limit("above").is_none_or(|a| number.is_some_and(|n| n > a))
+        && rule.get("is").is_none_or(|is| match is {
+            Value::String(s) => text == Some(s.as_str()),
+            Value::Number(n) => n
+                .as_f64()
+                .zip(number)
+                .is_some_and(|(a, b)| (a - b).abs() < 1e-9),
+            Value::Bool(b) => text == Some(if *b { "true" } else { "false" }),
+            Value::Null | Value::Array(_) | Value::Object(_) => false,
+        })
+}
+
+/// Every choice in a widget's rule lists must be valid on its own.
+fn check_rules(widget: &Value) -> Result<(), String> {
+    for field in RULED {
+        let Some(Value::Array(rules)) = widget.get(field) else {
+            continue;
+        };
+        for rule in rules {
+            if !rule.is_object() {
+                return Err(format!("{field} rules are objects"));
+            }
+            for key in rule.as_object().into_iter().flat_map(|o| o.keys()) {
+                if !["below", "above", "is", "of", field].contains(&key.as_str()) {
+                    return Err(format!("unknown {field} rule field {key:?}"));
+                }
+            }
+            let Some(choice) = rule.get(field) else {
+                return Err(format!("every {field} rule needs an {field}"));
+            };
+            let ok = if field == "icon" {
+                serde_json::from_value::<Symbol>(choice.clone()).is_ok()
+            } else {
+                serde_json::from_value::<Color>(choice.clone()).is_ok()
+            };
+            if !ok {
+                return Err(format!("{field} rule: {choice} is not a valid {field}"));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn parts(template: &Value) -> Result<(Value, &[Value]), String> {
@@ -607,14 +787,19 @@ pub fn resolve(template: &Value, values: &Values) -> Result<Screen, String> {
     let (head, widgets) = parts(template)?;
     let head: Head =
         serde_json::from_value(values::fill(&head, values)).map_err(|e| e.to_string())?;
+    let (widgets, places) = widgets
+        .iter()
+        .enumerate()
+        .map(|(i, w)| resolve_widget(w, values).map_err(|e| format!("widget {}: {e}", i + 1)))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .unzip();
     let screen = Screen {
         title: head.title,
         lifetime: head.lifetime,
-        widgets: widgets
-            .iter()
-            .enumerate()
-            .map(|(i, w)| resolve_widget(w, values).map_err(|e| format!("widget {}: {e}", i + 1)))
-            .collect::<Result<_, _>>()?,
+        grid: head.grid,
+        widgets,
+        places,
     };
     screen.validate()?;
     Ok(screen)
@@ -623,8 +808,13 @@ pub fn resolve(template: &Value, values: &Values) -> Result<Screen, String> {
 /// Widgets that take a unit from a placeholder's reading.
 const UNIT_FROM_VALUE: [&str; 2] = ["value", "gauge"];
 
-fn resolve_widget(template: &Value, values: &Values) -> Result<Widget, String> {
+fn resolve_widget(template: &Value, values: &Values) -> Result<(Widget, Place), String> {
     let mut filled = values::fill(template, values);
+    let fields = filled
+        .as_object_mut()
+        .ok_or_else(|| "a widget is a JSON object".to_owned())?;
+    let place = take_place(fields)?;
+    apply_rules(fields);
     let takes_unit = template
         .get("type")
         .and_then(Value::as_str)
@@ -650,14 +840,17 @@ fn resolve_widget(template: &Value, values: &Values) -> Result<Widget, String> {
         .map_err(|e| e.to_string())
         .and_then(|w| w.validate().map(|()| w));
     match parsed {
-        Ok(w) => Ok(w),
-        Err(_) if !values::keys(template).is_empty() => Ok(Widget::Value {
-            label,
-            value: MISSING.to_owned(),
-            unit: String::new(),
-            color: None,
-            digits: false,
-        }),
+        Ok(w) => Ok((w, place)),
+        Err(_) if !values::keys(template).is_empty() => Ok((
+            Widget::Value {
+                label,
+                value: MISSING.to_owned(),
+                unit: String::new(),
+                color: None,
+                digits: false,
+            },
+            place,
+        )),
         Err(e) => Err(e),
     }
 }
@@ -670,20 +863,34 @@ fn resolve_widget(template: &Value, values: &Values) -> Result<Widget, String> {
 /// A message naming the first widget and field that is wrong.
 pub fn check_template(template: &Value) -> Result<(), String> {
     let (head, widgets) = parts(template)?;
-    serde_json::from_value::<Head>(sample(&head, "")).map_err(|e| e.to_string())?;
+    let head = serde_json::from_value::<Head>(sample(&head, "")).map_err(|e| e.to_string())?;
+    let (widgets, places) = widgets
+        .iter()
+        .enumerate()
+        .map(|(i, w)| check_widget(w).map_err(|e| format!("widget {}: {e}", i + 1)))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .unzip();
     let screen = Screen {
         title: String::new(),
         lifetime: None,
-        widgets: widgets
-            .iter()
-            .enumerate()
-            .map(|(i, w)| {
-                serde_json::from_value::<Widget>(sample(w, ""))
-                    .map_err(|e| format!("widget {}: {e}", i + 1))
-            })
-            .collect::<Result<_, _>>()?,
+        grid: head.grid,
+        widgets,
+        places,
     };
     screen.validate()
+}
+
+fn check_widget(template: &Value) -> Result<(Widget, Place), String> {
+    check_rules(template)?;
+    let mut filled = sample(template, "");
+    let fields = filled
+        .as_object_mut()
+        .ok_or_else(|| "a widget is a JSON object".to_owned())?;
+    let place = take_place(fields)?;
+    apply_rules(fields);
+    let widget = serde_json::from_value::<Widget>(filled).map_err(|e| e.to_string())?;
+    Ok((widget, place))
 }
 
 /// `template` with each placeholder replaced by a sample value; `field`
@@ -754,7 +961,7 @@ mod tests {
     #[test]
     fn limits_and_mistakes_are_reported() {
         for (bad, needle) in [
-            (r#"{"widgets":[]}"#, "1 to 6"),
+            (r#"{"widgets":[]}"#, "1 to 12"),
             (r#"{"widgets":[{"type":"dial"}]}"#, "unknown variant"),
             (r#"{"widgets":[{"type":"value"}]}"#, "missing field"),
             (
@@ -771,6 +978,64 @@ mod tests {
             (r#"{"widgets":[{"type":"clock"}],"wat":1}"#, "unknown field"),
         ] {
             let err = parse(bad).unwrap_err();
+            assert!(err.contains(needle), "{bad}: {err}");
+        }
+    }
+
+    #[test]
+    fn grids_spans_frames_and_rules() {
+        use serde_json::json;
+        let mut values = Values::default();
+        let template = json!({"grid": {"cols": 3, "rows": 2}, "widgets": [
+            {"type": "clock", "frame": false},
+            {"type": "hours"},
+            {"type": "feed", "span": [1, 2]},
+            {"type": "icon", "value": "{temp}", "icon": [
+                {"below": 0, "icon": "warning"}, {"above": 25, "icon": "sun"}, {"icon": "temperature"}
+            ], "color": [{"above": 25, "color": "red"}]},
+            {"type": "days"}
+        ]});
+        check_template(&template).unwrap();
+        let shown = |values: &Values| resolve(&template, values).unwrap();
+        let s = shown(&values);
+        assert_eq!(s.grid, Some(Grid { cols: 3, rows: 2 }));
+        assert!(!s.place(0).frame);
+        assert_eq!(s.place(2).span, (1, 2));
+        let icon = |s: &Screen| {
+            let Widget::Icon { icon, color, .. } = &s.widgets[3] else {
+                panic!("an icon widget");
+            };
+            (*icon, *color)
+        };
+        assert_eq!(icon(&s).0, Symbol::Temperature, "no value: the catch-all");
+        values.set("temp", Some(reading(json!(30)))).unwrap();
+        assert_eq!(icon(&shown(&values)), (Symbol::Sun, Some(Color::Red)));
+        values.set("temp", Some(reading(json!(-4)))).unwrap();
+        assert_eq!(icon(&shown(&values)), (Symbol::Warning, None));
+
+        for (bad, needle) in [
+            (
+                json!({"grid": {"cols": 5, "rows": 1}, "widgets": [{"type": "clock"}]}),
+                "1 to 4",
+            ),
+            (
+                json!({"grid": {"cols": 2, "rows": 1}, "widgets": [{"type": "clock", "span": [3, 1]}]}),
+                "does not fit",
+            ),
+            (
+                json!({"widgets": [{"type": "clock", "span": 2}]}),
+                "span is",
+            ),
+            (
+                json!({"widgets": [{"type": "icon", "icon": [{"icon": "nope"}]}]}),
+                "not a valid icon",
+            ),
+            (
+                json!({"widgets": [{"type": "icon", "icon": [{"when": 1, "icon": "sun"}]}]}),
+                "unknown icon rule",
+            ),
+        ] {
+            let err = check_template(&bad).unwrap_err();
             assert!(err.contains(needle), "{bad}: {err}");
         }
     }

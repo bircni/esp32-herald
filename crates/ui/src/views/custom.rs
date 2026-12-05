@@ -1,5 +1,5 @@
-//! Custom screens: an optional title and up to six widgets in an automatic
-//! grid.
+//! Custom screens: an optional title and up to twelve widgets, laid out
+//! by count or in the screen's grid.
 //!
 //! Laid out like the web app's mirror (`drawScreen` and `widget` in
 //! `web/index.html`), so a screen looks the same in the builder and on the
@@ -8,7 +8,7 @@
 
 use embedded_graphics::{pixelcolor::Rgb565, prelude::*, primitives::Rectangle};
 
-use super::{Region, icons, region};
+use super::{Region, data, icons, region};
 use crate::{
     app::App,
     color::Color,
@@ -16,7 +16,7 @@ use crate::{
     gfx::{self, Align, Canvas, Font},
     i18n::{Language, Text},
     model::Env,
-    screen::{ChartStyle, Entry, GaugeStyle, Row, TextSize, Widget, Zone},
+    screen::{ChartStyle, Entry, GaugeStyle, Row, Screen, TextSize, Widget, Zone},
     theme::Theme,
     weather::deg,
 };
@@ -48,31 +48,66 @@ const fn title_rect() -> Rectangle {
     gfx::rect(0, 0, 480, TITLE_H as u32)
 }
 
-/// Cells for `n` widgets as fractions of the area: 1 full, 2 side by side,
-/// 3 in a row, 4 as 2x2, 5-6 as 3x2 (in portrait, one widget per row);
-/// then inset like the web app.
-fn cells(area: Area, n: usize, titled: bool) -> Vec<Rectangle> {
+/// Cells for a screen's widgets, inset like the web app; `None` for a
+/// widget that does not fit its grid.
+///
+/// With a grid, widgets fill it row by row, each taking its span at the
+/// first place where that is free. Without, they are laid out by count:
+/// 1 full, 2 side by side, 3 in a row, 4 as 2x2, 5-6 as 3x2, more in rows
+/// of four (in portrait, one widget per row).
+fn cells(area: Area, screen: &Screen, titled: bool) -> Vec<Option<Rectangle>> {
+    let n = screen.widgets.len();
     let top = if titled { TITLE_H } else { 8 };
     let height = (area.bottom - top) as f32;
+    let rect =
+        |(col, row): (usize, usize), (w, h): (usize, usize), (cols, rows): (usize, usize)| {
+            let (col_w, row_h) = (area.width as f32 / cols as f32, height / rows as f32);
+            let x = (col as f32 * col_w).round() as i32;
+            let y = (row as f32 * row_h).round() as i32;
+            let right = ((col + w) as f32 * col_w).round() as i32;
+            let bottom = ((row + h) as f32 * row_h).round() as i32;
+            gfx::rect(
+                x + 6,
+                top + y + 4,
+                (right - x - 12).max(1) as u32,
+                (bottom - y - 8).max(1) as u32,
+            )
+        };
+    if let Some(g) = screen.grid {
+        let (cols, rows) = (usize::from(g.cols), usize::from(g.rows));
+        let mut taken = vec![false; cols * rows];
+        return (0..n)
+            .map(|i| {
+                let (w, h) = screen.place(i).span;
+                let (w, h) = (usize::from(w), usize::from(h));
+                let free = |c: usize, r: usize| {
+                    c + w <= cols
+                        && r + h <= rows
+                        && (r..r + h).all(|y| (c..c + w).all(|x| !taken[y * cols + x]))
+                };
+                let at = (0..rows)
+                    .flat_map(|r| (0..cols).map(move |c| (c, r)))
+                    .find(|&(c, r)| free(c, r))?;
+                for y in at.1..at.1 + h {
+                    for x in at.0..at.0 + w {
+                        taken[y * cols + x] = true;
+                    }
+                }
+                Some(rect(at, (w, h), (cols, rows)))
+            })
+            .collect();
+    }
     let (cols, rows) = match n {
         _ if area.portrait => (1, n.max(1)),
         0 | 1 => (1, 1),
         2 => (2, 1),
         3 => (3, 1),
         4 => (2, 2),
-        _ => (3, 2),
+        5 | 6 => (3, 2),
+        _ => (4, n.div_ceil(4)),
     };
     (0..n)
-        .map(|i| {
-            let (col, row) = (i % cols, i / cols);
-            let (col_w, row_h) = (area.width as f32 / cols as f32, height / rows as f32);
-            gfx::rect(
-                (col as f32 * col_w).round() as i32 + 6,
-                top + (row as f32 * row_h).round() as i32 + 4,
-                col_w.round() as u32 - 12,
-                row_h.round() as u32 - 8,
-            )
-        })
+        .map(|i| Some(rect((i % cols, i / cols), (1, 1), (cols, rows))))
         .collect()
 }
 
@@ -131,6 +166,12 @@ fn live_key(app: &App, w: &Widget, env: &Env) -> i64 {
         | Widget::Progress { .. }
         | Widget::Text { .. }
         | Widget::Icon { .. } => 0,
+        Widget::Date
+        | Widget::Hours
+        | Widget::Days
+        | Widget::Feed
+        | Widget::Month
+        | Widget::Sun => data::live_key(app, w, env).unwrap_or(0),
     }
 }
 
@@ -148,9 +189,10 @@ pub(crate) fn regions(app: &App, entry: Option<&Entry>, env: &Env) -> Vec<Region
         .screen
         .widgets
         .iter()
-        .zip(cells(LANDSCAPE, entry.screen.widgets.len(), titled))
+        .zip(cells(LANDSCAPE, &entry.screen, titled))
         .enumerate()
     {
+        let Some(r) = r else { continue };
         regions.push(region(
             r,
             &[entry.key, i as i64, live_key(app, w, env), theme_key],
@@ -193,21 +235,26 @@ pub(crate) fn paint_entry(
             theme.fg,
         );
     }
-    for (w, r) in screen
+    for (i, (w, r)) in screen
         .widgets
         .iter()
-        .zip(cells(area, screen.widgets.len(), titled))
+        .zip(cells(area, screen, titled))
+        .enumerate()
     {
-        // Skip widgets outside the band being drawn.
-        if r.intersection(&c.bounding_box()).is_zero_sized() {
+        // Skip widgets that do not fit, or lie outside the band drawn.
+        let Some(r) = r.filter(|r| !r.intersection(&c.bounding_box()).is_zero_sized()) else {
             continue;
+        };
+        if screen.place(i).frame {
+            if area.outlined {
+                gfx::round_rect_outline(c, r, 8, 2, theme.fg);
+            } else {
+                gfx::round_rect(c, r, 8, theme.panel);
+            }
         }
-        if area.outlined {
-            gfx::round_rect_outline(c, r, 8, 2, theme.fg);
-        } else {
-            gfx::round_rect(c, r, 8, theme.panel);
+        if !data::paint(app, w, c, env, r, theme) {
+            widget(app, w, c, env, &Cell { r, theme });
         }
-        widget(app, w, c, env, &Cell { r, theme });
     }
 }
 
@@ -452,6 +499,13 @@ fn widget(app: &App, widget: &Widget, c: &mut Canvas<'_>, env: &Env, cell: &Cell
             cell.centered(c, &text, cy, cell.big() * 1.1, t.fg);
         }
         Widget::Weather => weather(app, c, cell),
+        // Drawn by `data::paint`.
+        Widget::Date
+        | Widget::Hours
+        | Widget::Days
+        | Widget::Feed
+        | Widget::Month
+        | Widget::Sun => {}
     }
 }
 
@@ -644,23 +698,68 @@ fn weather(app: &App, c: &mut Canvas<'_>, cell: &Cell<'_>) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn cells_tile_the_screen_without_overlap() {
-        for n in 1..=6 {
-            for titled in [false, true] {
-                let cs = cells(LANDSCAPE, n, titled);
-                assert_eq!(cs.len(), n);
-                for (i, a) in cs.iter().enumerate() {
-                    assert!(
-                        a.bottom_right().is_some_and(|p| p.x < 480 && p.y < BOTTOM),
-                        "{n} {i}"
-                    );
-                    for b in &cs[i + 1..] {
-                        assert!(a.intersection(b).is_zero_sized(), "cells {n} overlap");
-                    }
-                }
+    fn screen_of(n: usize, grid: Option<crate::screen::Grid>, spans: &[(u8, u8)]) -> Screen {
+        Screen {
+            title: String::new(),
+            lifetime: None,
+            grid,
+            widgets: vec![Widget::Clock; n],
+            places: spans
+                .iter()
+                .map(|&span| crate::screen::Place { span, frame: true })
+                .collect(),
+        }
+    }
+
+    fn assert_tiles(cs: &[Option<Rectangle>], what: &str) {
+        let cs: Vec<_> = cs.iter().flatten().collect();
+        for (i, a) in cs.iter().enumerate() {
+            assert!(
+                a.bottom_right().is_some_and(|p| p.x < 480 && p.y < BOTTOM),
+                "{what} {i}"
+            );
+            for b in &cs[i + 1..] {
+                assert!(a.intersection(b).is_zero_sized(), "{what}: cells overlap");
             }
         }
+    }
+
+    #[test]
+    fn cells_tile_the_screen_without_overlap() {
+        for n in 1..=crate::screen::MAX_WIDGETS {
+            for titled in [false, true] {
+                let cs = cells(LANDSCAPE, &screen_of(n, None, &[]), titled);
+                assert_eq!(cs.len(), n);
+                assert!(cs.iter().all(Option::is_some));
+                assert_tiles(&cs, &format!("{n} by count"));
+            }
+        }
+    }
+
+    #[test]
+    fn grids_place_spans_row_by_row() {
+        use crate::screen::Grid;
+        // The wide dashboard: clock and hours, then weather and days, the
+        // feed down the right.
+        let grid = Some(Grid { cols: 3, rows: 2 });
+        let s = screen_of(5, grid, &[(1, 1), (1, 1), (1, 2), (1, 1), (1, 1)]);
+        let cs = cells(LANDSCAPE, &s, false);
+        assert_tiles(&cs, "dashboard");
+        let at = |i: usize| cs[i].map(|r| (r.top_left.x, r.top_left.y));
+        assert_eq!(
+            at(0).map(|p| p.0),
+            at(3).map(|p| p.0),
+            "weather under the clock"
+        );
+        let feed = cs[2].unwrap_or_else(|| panic!("the feed fits"));
+        let days = cs[4].unwrap_or_else(|| panic!("the days fit"));
+        assert!(
+            feed.size.height > days.size.height * 2,
+            "the feed spans both rows"
+        );
+        // A sixth widget has no room left.
+        let s = screen_of(6, grid, &[(1, 1), (1, 1), (1, 2), (1, 1), (1, 1), (1, 1)]);
+        assert_eq!(cells(LANDSCAPE, &s, false)[5], None);
     }
 
     #[test]

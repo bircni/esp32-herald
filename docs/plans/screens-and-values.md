@@ -196,7 +196,7 @@ the reTerminal and in the simulator. Commit per step.
    the reTerminal. (done)
 3. **Bindings.** (done) Saved on the device; subscribe to bound topics; JSON
    field extraction.
-4. **Grid and data widgets.** Grid with spans, frameless widgets,
+4. **Grid and data widgets.** (done) Grid with spans, frameless widgets,
    `date`, `hours`, `days`, `feed`, `month`, `sun`; 12 widgets; icon and
    colour rules that follow a value.
 5. **Built-ins as default screens.** Defaults per layout that look like

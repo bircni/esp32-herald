@@ -12,6 +12,7 @@ use crate::{
 
 pub mod calendar;
 pub mod custom;
+mod data;
 pub mod forecast;
 pub mod home;
 pub mod icons;

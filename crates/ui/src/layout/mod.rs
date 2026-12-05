@@ -3,7 +3,7 @@
 //! else in the app.
 
 pub mod landscape;
-mod paper;
+pub(crate) mod paper;
 pub mod portrait;
 pub mod wide;
 

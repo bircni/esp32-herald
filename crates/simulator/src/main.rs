@@ -932,11 +932,40 @@ fn large_epaper_screenshots(dir: &Path, env: &mut Env) -> Result<usize, String> 
         post(app, env, "/api/view", &format!(r#"{{"view":"{name}"}}"#))?;
         shot(app, env, &format!("screen-{name}"))?;
     }
+    request(app, env, "DELETE", "/api/items", "")?;
+    long_items(app, env)?;
+    for (name, screen) in GRID_SCREENS {
+        request(app, env, "PUT", &format!("/api/screens/{name}"), screen)?;
+        post(app, env, "/api/view", &format!(r#"{{"view":"{name}"}}"#))?;
+        shot(app, env, &format!("grid-{name}"))?;
+    }
+    post(app, env, "/api/view", r#"{"view":"info"}"#)?;
+    run(app, env, 1_100, None);
+    shot(app, env, "info")?;
     env.net = setup_net();
     run(app, env, 60, None);
     shot(app, env, "setup")?;
     Ok(count)
 }
+
+/// Screens laid out in a grid with the data widgets, as the built-in
+/// pages will be.
+const GRID_SCREENS: [(&str, &str); 2] = [
+    (
+        "dashboard",
+        r#"{"grid":{"cols":3,"rows":2},"widgets":[
+            {"type":"clock","frame":false},{"type":"hours","frame":false},
+            {"type":"feed","span":[1,2],"frame":false},
+            {"type":"weather","frame":false},{"type":"days","frame":false}]}"#,
+    ),
+    (
+        "today",
+        r#"{"title":"Today","grid":{"cols":3,"rows":2},"widgets":[
+            {"type":"date","span":[2,1]},{"type":"sun"},
+            {"type":"month","span":[2,1]},
+            {"type":"icon","label":"Outside","value":"28","icon":[{"above":25,"icon":"sun"},{"icon":"temperature"}]}]}"#,
+    ),
+];
 
 /// Lets animations settle, with an optional finger on the screen.
 fn run(app: &mut App, env: &mut Env, ms: u64, touch: Option<(i32, i32)>) {
