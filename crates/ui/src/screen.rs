@@ -682,18 +682,19 @@ fn take_place(fields: &mut serde_json::Map<String, Value>) -> Result<Place, Stri
     Ok(place)
 }
 
-/// Fields whose value may be a list of rules instead of one choice.
-const RULED: [&str; 2] = ["icon", "color"];
+/// Fields whose value may be a list of rules instead of one choice. Text
+/// first, so icon and colour rules compare the chosen value.
+const RULED: [&str; 4] = ["value", "text", "icon", "color"];
 
-/// Replaces rule lists in `icon` and `color` with the first rule that
-/// matches, e.g. `[{"below": 0, "icon": "snow"}, {"above": 25, "icon":
+/// Replaces rule lists in `value`, `text`, `icon` and `color` with the
+/// first rule that matches, e.g. `[{"below": 0, "icon": "snow"}, {"above": 25, "icon":
 /// "sun"}, {"icon": "cloud"}]`. A rule compares the widget's `value`, or
 /// its own `of` (usually a placeholder), with `below`, `above` or `is`;
 /// a rule without a condition always matches. Without a match the field
 /// is left out.
 fn apply_rules(fields: &mut serde_json::Map<String, Value>) {
-    let value = fields.get("value").cloned();
     for field in RULED {
+        let value = fields.get("value").cloned();
         let Some(Value::Array(rules)) = fields.get(field) else {
             continue;
         };
@@ -752,10 +753,10 @@ fn check_rules(widget: &Value) -> Result<(), String> {
             let Some(choice) = rule.get(field) else {
                 return Err(format!("every {field} rule needs an {field}"));
             };
-            let ok = if field == "icon" {
-                serde_json::from_value::<IconRef>(choice.clone()).is_ok()
-            } else {
-                serde_json::from_value::<Color>(choice.clone()).is_ok()
+            let ok = match field {
+                "icon" => serde_json::from_value::<IconRef>(choice.clone()).is_ok(),
+                "color" => serde_json::from_value::<Color>(choice.clone()).is_ok(),
+                _ => choice.is_string() || choice.is_number(),
             };
             if !ok {
                 return Err(format!("{field} rule: {choice} is not a valid {field}"));
@@ -1050,6 +1051,44 @@ mod tests {
             let err = check_template(&bad).unwrap_err();
             assert!(err.contains(needle), "{bad}: {err}");
         }
+    }
+
+    #[test]
+    fn text_follows_rules_too() {
+        use serde_json::json;
+        let template = json!({"widgets": [{"type": "icon", "label": "Open",
+            "value": [{"of": "{open}", "is": "-", "value": "all closed"}, {"value": "{open}"}],
+            "icon": [{"is": "all closed", "icon": "check"}, {"icon": "window"}]}]});
+        check_template(&template).unwrap();
+        let mut values = Values::default();
+        let shown = |values: &Values| match resolve(&template, values).unwrap().widgets.remove(0) {
+            Widget::Icon { icon, value, .. } => (icon, value),
+            Widget::Value { .. }
+            | Widget::Gauge { .. }
+            | Widget::Chart { .. }
+            | Widget::List { .. }
+            | Widget::Grid { .. }
+            | Widget::Progress { .. }
+            | Widget::Countdown { .. }
+            | Widget::Text { .. }
+            | Widget::Clock
+            | Widget::Weather
+            | Widget::Date
+            | Widget::Hours
+            | Widget::Days
+            | Widget::Feed
+            | Widget::Month
+            | Widget::Sun => panic!("an icon widget"),
+        };
+        assert_eq!(
+            shown(&values),
+            (IconRef::Builtin(Symbol::Check), "all closed".to_owned())
+        );
+        values.set("open", Some(reading(json!("kitchen")))).unwrap();
+        assert_eq!(
+            shown(&values),
+            (IconRef::Builtin(Symbol::Window), "kitchen".to_owned())
+        );
     }
 
     #[test]

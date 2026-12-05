@@ -182,15 +182,20 @@ pub(crate) fn regions(app: &App, entry: Option<&Entry>, env: &Env) -> Vec<Region
     };
     let titled = !entry.screen.title.is_empty();
     let theme_key = app.theme().key();
+    // The status bar shows the time and the battery too.
+    let minute = env
+        .local
+        .map_or(-1, |t| i64::from(t.hour) * 60 + i64::from(t.minute));
+    let battery = env.battery.map_or(-1, |b| i64::from(b.percent));
     let mut regions = vec![region(
         title_rect(),
-        &[entry.key, i64::from(titled), theme_key],
+        &[entry.key, i64::from(titled), theme_key, minute, battery],
     )];
     for (i, (w, r)) in entry
         .screen
         .widgets
         .iter()
-        .zip(cells(LANDSCAPE, &entry.screen, titled))
+        .zip(cells(LANDSCAPE, &entry.screen, true))
         .enumerate()
     {
         let Some(r) = r else { continue };
@@ -224,22 +229,11 @@ pub(crate) fn paint_entry(
     area: Area,
 ) {
     let screen = &entry.screen;
-    let titled = !screen.title.is_empty();
-    if titled {
-        let title = gfx::shorten(Font::Bold, &screen.title, area.width - 32);
-        gfx::text(
-            c,
-            Font::Bold,
-            &title,
-            Point::new(16, 22),
-            Align::Left,
-            theme.fg,
-        );
-    }
+    status_bar(c, env, theme, area, &screen.title);
     for (i, (w, r)) in screen
         .widgets
         .iter()
-        .zip(cells(area, screen, titled))
+        .zip(cells(area, screen, true))
         .enumerate()
     {
         // Skip widgets that do not fit, or lie outside the band drawn.
@@ -248,20 +242,83 @@ pub(crate) fn paint_entry(
         };
         if screen.place(i).frame {
             if area.outlined {
-                gfx::round_rect_outline(c, r, 8, 2, theme.fg);
+                gfx::round_rect_outline(c, r, 12, 1, theme.fg);
             } else {
-                gfx::round_rect(c, r, 8, theme.panel);
+                gfx::round_rect(c, r, 12, theme.panel);
             }
         }
         if !data::paint(app, w, c, env, r, theme) {
-            widget(app, w, c, env, &Cell { r, theme });
+            let mono = area.outlined;
+            widget(app, w, c, env, &Cell { r, theme, mono });
         }
+    }
+}
+
+/// The bar at the top of a screen: the time on the left, the screen's
+/// title in the middle, the battery on the right where there is one.
+fn status_bar(c: &mut Canvas<'_>, env: &Env, theme: &Theme, area: Area, title: &str) {
+    let y = TITLE_H / 2 - 2;
+    let time = env.local.map_or_else(
+        || "--:--".to_owned(),
+        |t| format!("{:02}:{:02}", t.hour, t.minute),
+    );
+    gfx::text(
+        c,
+        Font::Bold,
+        &time,
+        Point::new(16, y),
+        Align::Left,
+        theme.fg,
+    );
+    let mut right = area.width - 16;
+    if let Some(b) = env.battery {
+        let pct = format!("{}%", b.percent);
+        gfx::text(
+            c,
+            Font::Body,
+            &pct,
+            Point::new(right, y),
+            Align::Right,
+            theme.fg,
+        );
+        right -= gfx::text_width(Font::Body, &pct) + 8;
+        battery_glyph(c, Point::new(right - 26, y - 7), b.percent, theme.fg);
+        right -= 30;
+    }
+    if !title.is_empty() {
+        // Centred on the screen, kept clear of the time and the battery.
+        let room = 2 * (right - area.width / 2).min(area.width / 2 - 96) - 8;
+        let title = gfx::shorten(Font::Bold, title, room.max(40));
+        let at = Point::new(area.width / 2, y);
+        gfx::text(c, Font::Bold, &title, at, Align::Center, theme.fg);
+    }
+    gfx::fill(
+        c,
+        gfx::rect(12, TITLE_H - 4, (area.width - 24) as u32, 1),
+        theme.fg,
+    );
+}
+
+/// A battery outline, 26 x 14, filled to `percent`.
+fn battery_glyph(c: &mut Canvas<'_>, top_left: Point, percent: u8, color: Rgb565) {
+    let body = gfx::rect(top_left.x, top_left.y, 23, 14);
+    gfx::round_rect_outline(c, body, 3, 2, color);
+    gfx::fill(c, gfx::rect(top_left.x + 23, top_left.y + 4, 3, 6), color);
+    let inner = 17 * u32::from(percent.min(100)) / 100;
+    if inner > 0 {
+        gfx::fill(
+            c,
+            gfx::rect(top_left.x + 3, top_left.y + 3, inner, 8),
+            color,
+        );
     }
 }
 
 struct Cell<'a> {
     r: Rectangle,
     theme: &'a Theme,
+    /// Black and white: no greys, which e-paper can only dither.
+    mono: bool,
 }
 
 impl Cell<'_> {
@@ -300,12 +357,50 @@ impl Cell<'_> {
             .min(64.0)
     }
 
-    fn label(&self, c: &mut Canvas<'_>, label: &str) {
-        if !label.is_empty() {
-            let text = gfx::shorten(Font::Small, label, self.w() - 20);
-            let at = Point::new(self.x() + 10, self.y() + 16);
-            gfx::text(c, Font::Small, &text, at, Align::Left, self.theme.dim);
+    /// Secondary text: dim on colour screens, plain black and white
+    /// otherwise.
+    const fn muted(&self) -> Rgb565 {
+        if self.mono {
+            self.theme.fg
+        } else {
+            self.theme.dim
         }
+    }
+
+    /// The card's name, top left.
+    fn label(&self, c: &mut Canvas<'_>, label: &str) {
+        let label = label.trim();
+        if !label.is_empty() {
+            let text = gfx::shorten(Font::Body, label, self.w() - 28);
+            let at = Point::new(self.x() + 14, self.y() + 18);
+            gfx::text(c, Font::Body, &text, at, Align::Left, self.muted());
+        }
+    }
+
+    /// Where content goes: below the label, if there is one.
+    const fn body(&self, labelled: bool) -> (i32, i32) {
+        let top = self.y() + if labelled { 34 } else { 8 };
+        (top, self.y() + self.h() - 8)
+    }
+
+    /// A number with its unit in a smaller font after it, centred at `y`.
+    fn value(&self, c: &mut Canvas<'_>, value: &str, unit: &str, y: i32, px: f32, color: Rgb565) {
+        let (value, unit) = (value.trim(), unit.trim());
+        let room = self.w() - 24;
+        if unit.is_empty() {
+            self.centered(c, value, y, px, color);
+            return;
+        }
+        let unit_font = if px >= 40.0 { Font::Big } else { Font::Medium };
+        let unit_w = gfx::text_width(unit_font, unit);
+        // The large digit fonts measure tighter than they draw.
+        let gap = if px >= 40.0 { 16 } else { 10 };
+        let font = fit(px, value, room - unit_w - gap);
+        let value_w = gfx::text_width(font, value);
+        let left = self.cx() - (value_w + gap + unit_w) / 2;
+        gfx::text(c, font, value, Point::new(left, y), Align::Left, color);
+        let at = Point::new(left + value_w + gap, y + 4);
+        gfx::text(c, unit_font, unit, at, Align::Left, self.muted());
     }
 
     /// Text centred at (`cx`, `y`), in the font for `px`, fitted to the cell.
@@ -361,7 +456,9 @@ fn widget(app: &App, widget: &Widget, c: &mut Canvas<'_>, env: &Env, cell: &Cell
         } => {
             cell.label(c, label);
             let color = cell.color(*color, t.accent);
-            cell.centered(c, &with_unit(value, unit), cy + 6, cell.big(), color);
+            let (top, bottom) = cell.body(!label.trim().is_empty());
+            let y = i32::midpoint(top, bottom);
+            cell.value(c, value, unit, y, cell.big(), color);
         }
         Widget::Gauge {
             label,
@@ -388,7 +485,12 @@ fn widget(app: &App, widget: &Widget, c: &mut Canvas<'_>, env: &Env, cell: &Cell
                     let r = ((cell.w().min(cell.h() - 24)) as f32 * 0.36).max(10.0);
                     let center = Point::new(cx, cy + 10);
                     let d = (2.0 * r).round() as u32;
-                    gfx::ring(c, center, d + 9, 9, t.rule);
+                    if cell.mono {
+                        // A thin track: grey would only be dithered.
+                        gfx::ring(c, center, d + 2, 2, t.fg);
+                    } else {
+                        gfx::ring(c, center, d + 9, 9, t.rule);
+                    }
                     if frac > 0.0 {
                         gfx::arc(c, center, d + 9, -90.0, 360.0 * frac, 9, color);
                     }
@@ -461,12 +563,13 @@ fn widget(app: &App, widget: &Widget, c: &mut Canvas<'_>, env: &Env, cell: &Cell
             cell.centered(c, &text, cy + 6, cell.big(), cell.color(*color, t.accent));
         }
         Widget::Text { text, color, size } => {
-            let font = match size {
-                TextSize::Small => Font::Body,
-                TextSize::Medium => Font::Medium,
-                TextSize::Large => Font::Big,
+            // The size is the largest the text may take; it shrinks to fit.
+            let fonts: &[Font] = match size {
+                TextSize::Small => &[Font::Body, Font::Small],
+                TextSize::Medium => &[Font::Medium, Font::Body, Font::Small],
+                TextSize::Large => &[Font::Big, Font::Medium, Font::Body, Font::Small],
             };
-            paragraph(c, cell, text, font, cell.color(*color, t.fg));
+            paragraph(c, cell, text, fonts, cell.color(*color, t.fg));
         }
         Widget::Icon {
             icon,
@@ -474,23 +577,31 @@ fn widget(app: &App, widget: &Widget, c: &mut Canvas<'_>, env: &Env, cell: &Cell
             value,
             color,
         } => {
-            let size = (cell.h() as f32 * 0.4).min(cell.w() as f32 * 0.4).min(56.0);
-            let has_text = !label.is_empty() || !value.is_empty();
-            let top = if has_text {
-                cell.y() + (cell.h() as f32 * 0.12) as i32
-            } else {
-                cy - size as i32 / 2
-            };
-            let at = Point::new(cx, top + size as i32 / 2);
+            cell.label(c, label);
+            let (top, bottom) = cell.body(!label.trim().is_empty());
+            // A value still missing shows only the icon.
+            let value = value.trim();
+            let value = (value != crate::values::MISSING)
+                .then_some(value)
+                .filter(|v| !v.is_empty());
+            let height = bottom - top;
+            let size = (height as f32 * if value.is_some() { 0.5 } else { 0.7 })
+                .min(cell.w() as f32 * 0.45)
+                .min(72.0);
+            let block = size as i32 + if value.is_some() { 36 } else { 0 };
+            let icon_y = i32::midpoint(top, bottom) - block / 2 + size as i32 / 2;
             let color = cell.color(*color, t.accent);
-            icons::draw(c, &app.icons, icon, (at, size as u32), 1.8, color);
-            if !value.is_empty() {
-                let y = cell.y() + (cell.h() as f32 * 0.7) as i32;
-                cell.centered(c, value, y, (cell.big() * 0.7).min(30.0), t.fg);
-            }
-            if !label.is_empty() {
-                let y = cell.y() + (cell.h() as f32 * 0.88) as i32;
-                cell.centered(c, label, y, 13.0, t.dim);
+            icons::draw(
+                c,
+                &app.icons,
+                icon,
+                (Point::new(cx, icon_y), size as u32),
+                1.8,
+                color,
+            );
+            if let Some(value) = value {
+                let y = icon_y + size as i32 / 2 + 22;
+                cell.centered(c, value, y, 26.0, t.fg);
             }
         }
         Widget::Clock => {
@@ -573,33 +684,45 @@ fn chart(
     }
 }
 
+/// Label and value rows filling the card, a hairline between them.
 fn list(c: &mut Canvas<'_>, rows: &[Row], labelled: bool, cell: &Cell<'_>) {
-    let top = cell.y() + if labelled { 36 } else { 18 };
+    let (top, bottom) = cell.body(labelled);
     let count = rows.len().max(1) as i32;
-    let row_h = ((cell.h() - (top - cell.y()) - 6) / count).min(26);
-    let (x0, x1) = (cell.x() + 12, cell.x() + cell.w() - 12);
+    let row_h = ((bottom - top) / count).min(44);
+    // The larger font only where every row fits in it.
+    let fits = |font| {
+        rows.iter().all(|r| {
+            let value = with_unit(r.value.trim(), &r.unit);
+            let w = gfx::text_width(font, r.label.trim()) + 12 + gfx::text_width(font, &value);
+            w <= cell.w() - 28
+        })
+    };
+    let font = if row_h >= 32 && fits(Font::Medium) {
+        Font::Medium
+    } else {
+        Font::Body
+    };
+    let start = top + (bottom - top - row_h * count) / 2;
+    let (x0, x1) = (cell.x() + 14, cell.x() + cell.w() - 14);
     for (i, row) in rows.iter().enumerate() {
-        let y = top + row_h * i as i32 + row_h / 2;
-        let value = with_unit(&row.value, &row.unit);
-        let value_w = gfx::text_width(Font::Body, &value);
-        let label = gfx::shorten(Font::Body, &row.label, x1 - x0 - value_w - 10);
+        let y = start + row_h * i as i32 + row_h / 2;
+        if i > 0 {
+            let rule = start + row_h * i as i32;
+            gfx::fill(c, gfx::rect(x0, rule, (x1 - x0) as u32, 1), cell.muted());
+        }
+        let value = with_unit(row.value.trim(), &row.unit);
+        let value_w = gfx::text_width(font, &value);
+        let label = gfx::shorten(font, row.label.trim(), x1 - x0 - value_w - 12);
         gfx::text(
             c,
-            Font::Body,
+            font,
             &label,
             Point::new(x0, y),
             Align::Left,
             cell.theme.fg,
         );
         let color = cell.color(row.color, cell.theme.fg);
-        gfx::text(
-            c,
-            Font::Body,
-            &value,
-            Point::new(x1, y),
-            Align::Right,
-            color,
-        );
+        gfx::text(c, font, &value, Point::new(x1, y), Align::Right, color);
     }
 }
 
@@ -621,7 +744,7 @@ fn grid(c: &mut Canvas<'_>, tiles: &[Row], cell: &Cell<'_>) {
         let y = cell.y() as f32 + 6.0 + row * th;
         let label = gfx::shorten(Font::Small, &tile.label, tw as i32 - 6);
         let at = Point::new(x as i32, (y + th * 0.32) as i32);
-        gfx::text(c, Font::Small, &label, at, Align::Center, cell.theme.dim);
+        gfx::text(c, Font::Small, &label, at, Align::Center, cell.muted());
         let value = with_unit(&tile.value, &tile.unit);
         let font = fit((th * 0.32).min(26.0), &value, tw as i32 - 6);
         let color = cell.color(tile.color, cell.theme.fg);
@@ -630,35 +753,41 @@ fn grid(c: &mut Canvas<'_>, tiles: &[Row], cell: &Cell<'_>) {
     }
 }
 
-/// Word-wrapped from the top left, as many lines as fit.
-fn paragraph(c: &mut Canvas<'_>, cell: &Cell<'_>, text: &str, font: Font, color: Rgb565) {
-    let max_w = cell.w() - 24;
-    let line_h = match font {
+const fn line_height(font: Font) -> i32 {
+    match font {
         Font::Small => 18,
-        Font::Body => 20,
-        Font::Medium | Font::Bold => 24,
+        Font::Body => 21,
+        Font::Medium | Font::Bold => 26,
         Font::Big | Font::Large => 34,
         Font::Temp => 44,
         Font::Huge | Font::Day | Font::Clock => 70,
-    };
-    let mut lines: Vec<String> = Vec::new();
-    for word in text.split_whitespace() {
-        match lines.last_mut() {
-            Some(line) if gfx::text_width(font, &format!("{line} {word}")) <= max_w => {
-                line.push(' ');
-                line.push_str(word);
-            }
-            _ => lines.push(word.to_owned()),
-        }
     }
-    let fit = ((cell.h() - 20) / line_h).max(1) as usize;
-    for (i, line) in lines.iter().take(fit).enumerate() {
-        let y = cell.y() + 10 + line_h * i as i32 + line_h / 2;
+}
+
+/// Word-wrapped and centred in the card, in the largest of `fonts` in
+/// which all of it fits (else the smallest, cut off).
+fn paragraph(c: &mut Canvas<'_>, cell: &Cell<'_>, text: &str, fonts: &[Font], color: Rgb565) {
+    let text = gfx::printable(fonts.last().copied().unwrap_or(Font::Body), text);
+    let text = text.as_str();
+    let (max_w, max_h) = (cell.w() - 28, cell.h() - 20);
+    let lines_in = |font: Font| gfx::wrap(font, text, max_w, usize::MAX);
+    let font = fonts
+        .iter()
+        .copied()
+        .find(|f| lines_in(*f).len() as i32 * line_height(*f) <= max_h)
+        .or_else(|| fonts.last().copied())
+        .unwrap_or(Font::Body);
+    let line_h = line_height(font);
+    let fit = (max_h / line_h).max(1) as usize;
+    let lines = gfx::wrap(font, text, max_w, fit);
+    let top = cell.cy() - line_h * lines.len() as i32 / 2;
+    for (i, line) in lines.iter().enumerate() {
+        let y = top + line_h * i as i32 + line_h / 2;
         gfx::text(
             c,
             font,
             line,
-            Point::new(cell.x() + 12, y),
+            Point::new(cell.x() + 14, y),
             Align::Left,
             color,
         );

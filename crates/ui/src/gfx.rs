@@ -243,6 +243,18 @@ pub fn text_width(font: Font, s: &str) -> i32 {
         .map_or(0, |b| b.size.width as i32)
 }
 
+/// `s` without the characters `font` cannot draw, and without the spaces
+/// that leaves at either end (a symbol in front of a text, for example).
+#[must_use]
+pub fn printable(font: Font, s: &str) -> String {
+    let mut buf = [0u8; 4];
+    let kept: String = s
+        .chars()
+        .filter(|ch| ch.is_whitespace() || text_width(font, ch.encode_utf8(&mut buf)) > 0)
+        .collect();
+    kept.trim().to_owned()
+}
+
 /// The largest of `fonts` (given largest first) in which `s` fits `width`.
 #[must_use]
 pub fn fitting_font(fonts: &[Font], s: &str, width: i32) -> Font {
@@ -351,6 +363,15 @@ pub fn str_key(s: &str) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn characters_a_font_lacks_are_dropped_with_their_space() {
+        assert_eq!(
+            super::printable(super::Font::Body, " \u{271d} Felber Anton "),
+            "Felber Anton"
+        );
+        assert_eq!(super::printable(super::Font::Body, "1.769 €"), "1.769");
+    }
+
     #[test]
     fn text_with_a_missing_glyph_is_still_drawn() {
         // The fonts have no euro sign; the rest of the text must show.
