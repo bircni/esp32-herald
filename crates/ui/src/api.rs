@@ -186,6 +186,7 @@ impl Transport for Http {
             ("GET", "/api/screens") => Ok(Command::GetScreens),
             ("GET", "/api/values") => Ok(Command::GetValues),
             ("GET", "/api/defaults") => Ok(Command::GetDefaults),
+            ("GET", "/api/icons") => Ok(Command::GetIcons),
             ("GET", "/api/log") => Ok(Command::GetLog),
             ("POST", "/api/restart") => Ok(Command::Restart),
             ("POST", OTA_PATH) => Err(reject(
@@ -245,6 +246,16 @@ impl Transport for Http {
 /// Routes with a name in the path: `/api/items/<id>`, `/api/values/<key>`,
 /// `/api/screens/<name>`.
 fn decode_resource(req: &Request<'_>, path: &str) -> Option<Result<Command, Rejection>> {
+    if let Some(name) = path.strip_prefix("/api/icons/") {
+        return Some(match req.method {
+            "PUT" | "POST" => parse_json(req.body).map(|icon| Command::PutIcon {
+                name: name.into(),
+                icon,
+            }),
+            "DELETE" => Ok(Command::DeleteIcon(name.into())),
+            _ => Err(reject(405, "method not allowed")),
+        });
+    }
     if let Some(key) = path.strip_prefix("/api/values/") {
         return Some(match req.method {
             "PUT" | "POST" => crate::values::parse_reading(req.body)
@@ -610,6 +621,33 @@ mod tests {
             "reset to the built-in page"
         );
         assert_eq!(pages(&a), 2);
+    }
+
+    #[test]
+    fn icons_can_be_uploaded_and_used() {
+        let mut a = app();
+        let smile = r#"{"w":8,"h":8,"bits":"3C42A581A599423C"}"#;
+        assert_eq!(call(&mut a, 0, "PUT", "/api/icons/smile", smile).0, 200);
+        assert_eq!(a.take_effects(), [Effect::SaveIcons]);
+        assert_eq!(
+            call(&mut a, 0, "PUT", "/api/icons/sun", smile).0,
+            400,
+            "built-in"
+        );
+        assert_eq!(call(&mut a, 0, "PUT", "/api/icons/x", r#"{"w":8}"#).0, 400);
+        let (_, icons) = call(&mut a, 0, "GET", "/api/icons", "");
+        assert_eq!(icons["smile"]["bits"], "3C42A581A599423C");
+        let screen = r#"{"widgets":[{"type":"icon","icon":"smile","label":"Mood"}]}"#;
+        assert_eq!(call(&mut a, 0, "PUT", "/api/screens/mood", screen).0, 200);
+        let mut restarted = app();
+        assert!(
+            restarted
+                .restore_icons(&a.icons().to_json().to_string())
+                .is_empty()
+        );
+        assert!(restarted.icons().get("smile").is_some());
+        assert_eq!(call(&mut a, 0, "DELETE", "/api/icons/smile", "").0, 200);
+        assert_eq!(call(&mut a, 0, "DELETE", "/api/icons/smile", "").0, 404);
     }
 
     #[test]

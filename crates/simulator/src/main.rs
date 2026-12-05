@@ -57,6 +57,7 @@ macro_rules! warn {
 
 const SETTINGS_FILE: &str = "sim-settings.json";
 const SCREENS_FILE: &str = "sim-screens.json";
+const ICONS_FILE: &str = "sim-icons.json";
 const CALIBRATION_FILE: &str = "sim-calibration.json";
 const TICK: Duration = Duration::from_millis(30);
 
@@ -124,6 +125,7 @@ impl Shared {
                         &serde_json::from_str(&saved).unwrap_or_default(),
                     );
                 }
+                Effect::SaveIcons => self.save(ICONS_FILE, &app.icons().to_json()),
                 Effect::ClearPushedScreen { name } => {
                     self.outbox
                         .lock()
@@ -252,6 +254,14 @@ fn main() {
         .and_then(|dir| load::<serde_json::Value>(dir, SCREENS_FILE))
     {
         for problem in app.restore_screens(&saved.to_string()) {
+            eprintln!("{problem}");
+        }
+    }
+    if let Some(icons) = storage
+        .as_deref()
+        .and_then(|dir| load::<serde_json::Value>(dir, ICONS_FILE))
+    {
+        for problem in app.restore_icons(&icons.to_string()) {
             eprintln!("{problem}");
         }
     }

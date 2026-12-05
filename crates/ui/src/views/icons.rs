@@ -60,6 +60,79 @@ impl Symbol {
     }
 }
 
+impl Symbol {
+    /// The symbol called `name` in messages.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        serde_json::from_value(serde_json::Value::from(name)).ok()
+    }
+}
+
+/// An icon by name: a built-in symbol, or one uploaded to the device (see
+/// [`crate::own_icons`]).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum IconRef {
+    Builtin(Symbol),
+    Own(String),
+}
+
+impl TryFrom<String> for IconRef {
+    type Error = String;
+
+    fn try_from(name: String) -> Result<Self, String> {
+        Symbol::named(&name).map_or_else(
+            || {
+                if crate::own_icons::valid_name(&name) {
+                    Ok(Self::Own(name.clone()))
+                } else {
+                    Err(format!("{name:?} is not an icon name"))
+                }
+            },
+            |sym| Ok(Self::Builtin(sym)),
+        )
+    }
+}
+
+impl From<IconRef> for String {
+    fn from(icon: IconRef) -> Self {
+        match icon {
+            IconRef::Builtin(sym) => serde_json::to_value(sym)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_default(),
+            IconRef::Own(name) => name,
+        }
+    }
+}
+
+/// Draws `icon` in a `size` x `size` box centred on `at`. An uploaded icon
+/// that is not on the device shows as an empty square.
+pub fn draw(
+    c: &mut Canvas<'_>,
+    own: &crate::own_icons::OwnIcons,
+    icon: &IconRef,
+    (at, size): (Point, u32),
+    stroke: f32,
+    color: Rgb565,
+) {
+    match icon {
+        IconRef::Builtin(sym) => symbol(c, *sym, at, size, stroke, color),
+        IconRef::Own(name) => {
+            if let Some(bitmap) = own.get(name) {
+                bitmap.draw(c, at, size, color);
+            } else {
+                let edge = size * 2 / 3;
+                let square = embedded_graphics::primitives::Rectangle::with_center(
+                    at,
+                    Size::new(edge, edge),
+                );
+                crate::gfx::round_rect_outline(c, square, 2, 2, color);
+            }
+        }
+    }
+}
+
 /// Draws `sym` in a `size` x `size` box centred on `at`, with a stroke of
 /// `stroke` icon units (24 per icon).
 pub fn symbol(c: &mut Canvas<'_>, sym: Symbol, at: Point, size: u32, stroke: f32, color: Rgb565) {

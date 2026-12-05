@@ -9,6 +9,7 @@ const KEY_SETTINGS: &str = "settings";
 const KEY_CALIBRATION: &str = "calibration";
 const KEY_WIFI: &str = "wifi";
 const KEY_SCREENS: &str = "screens";
+const KEY_ICONS: &str = "icons";
 
 #[derive(Serialize, serde::Deserialize, Clone)]
 pub struct WifiCredentials {
@@ -88,6 +89,17 @@ impl Storage {
     pub fn save_screens(&self, json: &str) {
         if let Err(e) = self.nvs.set_str(KEY_SCREENS, json) {
             log::error!("saving screens failed: {e}");
+        }
+    }
+
+    /// The uploaded icons, as JSON (see [`ui::own_icons`]).
+    pub fn icons(&self) -> Option<String> {
+        self.load_text(KEY_ICONS)
+    }
+
+    pub fn save_icons(&self, json: &str) {
+        if let Err(e) = self.nvs.set_str(KEY_ICONS, json) {
+            log::error!("saving icons failed: {e}");
         }
     }
 

@@ -18,7 +18,7 @@ use crate::{
     color::Color,
     de::{number, number_f32, numbers, opt_number, opt_number_f32, text},
     values::{self, MISSING, Values},
-    views::icons::Symbol,
+    views::icons::IconRef,
 };
 
 /// Screens kept at once.
@@ -209,7 +209,7 @@ pub enum Widget {
     },
     /// A symbol with an optional label and value.
     Icon {
-        icon: Symbol,
+        icon: IconRef,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         label: String,
         #[serde(
@@ -753,7 +753,7 @@ fn check_rules(widget: &Value) -> Result<(), String> {
                 return Err(format!("every {field} rule needs an {field}"));
             };
             let ok = if field == "icon" {
-                serde_json::from_value::<Symbol>(choice.clone()).is_ok()
+                serde_json::from_value::<IconRef>(choice.clone()).is_ok()
             } else {
                 serde_json::from_value::<Color>(choice.clone()).is_ok()
             };
@@ -922,6 +922,7 @@ fn sample(template: &Value, field: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::views::icons::Symbol;
 
     fn parse(json: &str) -> Result<Screen, String> {
         let s: Screen = serde_json::from_str(json).map_err(|e| e.to_string())?;
@@ -970,9 +971,10 @@ mod tests {
             ),
             (r#"{"widgets":[{"type":"chart","values":[]}]}"#, "1 to 48"),
             (r#"{"widgets":[{"type":"list","rows":[]}]}"#, "rows"),
+            // Any icon name may be uploaded; only malformed ones are wrong.
             (
-                r#"{"widgets":[{"type":"icon","icon":"unicorn"}]}"#,
-                "unknown variant",
+                r#"{"widgets":[{"type":"icon","icon":"Uni Corn"}]}"#,
+                "not an icon name",
             ),
             (r#"{"lifetime":0,"widgets":[{"type":"clock"}]}"#, "lifetime"),
             (r#"{"widgets":[{"type":"clock"}],"wat":1}"#, "unknown field"),
@@ -1005,13 +1007,23 @@ mod tests {
             let Widget::Icon { icon, color, .. } = &s.widgets[3] else {
                 panic!("an icon widget");
             };
-            (*icon, *color)
+            (icon.clone(), *color)
         };
-        assert_eq!(icon(&s).0, Symbol::Temperature, "no value: the catch-all");
+        assert_eq!(
+            icon(&s).0,
+            IconRef::Builtin(Symbol::Temperature),
+            "no value: the catch-all"
+        );
         values.set("temp", Some(reading(json!(30)))).unwrap();
-        assert_eq!(icon(&shown(&values)), (Symbol::Sun, Some(Color::Red)));
+        assert_eq!(
+            icon(&shown(&values)),
+            (IconRef::Builtin(Symbol::Sun), Some(Color::Red))
+        );
         values.set("temp", Some(reading(json!(-4)))).unwrap();
-        assert_eq!(icon(&shown(&values)), (Symbol::Warning, None));
+        assert_eq!(
+            icon(&shown(&values)),
+            (IconRef::Builtin(Symbol::Warning), None)
+        );
 
         for (bad, needle) in [
             (
@@ -1027,7 +1039,7 @@ mod tests {
                 "span is",
             ),
             (
-                json!({"widgets": [{"type": "icon", "icon": [{"icon": "nope"}]}]}),
+                json!({"widgets": [{"type": "icon", "icon": [{"icon": "Not An Icon"}]}]}),
                 "not a valid icon",
             ),
             (

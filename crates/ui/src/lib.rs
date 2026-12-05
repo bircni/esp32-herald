@@ -19,6 +19,7 @@ pub mod layout;
 pub mod logbuf;
 pub mod model;
 pub mod mqtt;
+pub mod own_icons;
 pub mod present;
 pub mod profile;
 pub mod screen;

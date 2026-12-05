@@ -13,6 +13,7 @@ use crate::{
         ALL_SCREENS, Beep, Calibration, Effect, Env, ItemColor, Led, NetState, RawTouch, Settings,
         ViewId,
     },
+    own_icons::{Bitmap, OwnIcons},
     profile::Profile,
     screen::{Entry, Screens},
     theme::Theme,
@@ -59,6 +60,8 @@ pub struct App {
     pub(crate) screens: Screens,
     /// Readings that fill the screens' placeholders.
     values: Values,
+    /// Icons uploaded to the device.
+    pub(crate) icons: OwnIcons,
     /// Built-in pages edited in the web app, by name (see
     /// [`crate::defaults::EDITABLE`]); the others are drawn as made.
     overrides: std::collections::BTreeMap<String, Entry>,
@@ -110,6 +113,7 @@ impl App {
             screens: Screens::default(),
             values: Values::default(),
             overrides: std::collections::BTreeMap::new(),
+            icons: OwnIcons::default(),
             info: Entry::new("info", info::template(info_lang), &Values::default()).ok(),
             info_lang,
             system_at_ms: None,
@@ -394,6 +398,48 @@ impl App {
                 restored
                     .err()
                     .map(|e| format!("saved screen {name:?} dropped: {e}"))
+            })
+            .collect()
+    }
+
+    /// Adds or replaces an uploaded icon and saves the icons.
+    ///
+    /// # Errors
+    /// When the icon or its name is invalid, or all places are taken.
+    pub fn put_icon(&mut self, name: &str, json: &Value) -> Result<(), String> {
+        let icon = Bitmap::parse(json)?;
+        self.icons.put(name, icon)?;
+        self.push_effect(Effect::SaveIcons);
+        Ok(())
+    }
+
+    pub fn remove_icon(&mut self, name: &str) -> bool {
+        let removed = self.icons.remove(name);
+        if removed {
+            self.push_effect(Effect::SaveIcons);
+        }
+        removed
+    }
+
+    #[must_use]
+    pub const fn icons(&self) -> &OwnIcons {
+        &self.icons
+    }
+
+    /// Puts back the icons saved on the device, at start-up; returns
+    /// problems, for the log.
+    pub fn restore_icons(&mut self, json: &str) -> Vec<String> {
+        let saved: serde_json::Map<String, Value> = match serde_json::from_str(json) {
+            Ok(saved) => saved,
+            Err(e) => return vec![format!("saved icons are not valid, ignoring them: {e}")],
+        };
+        saved
+            .into_iter()
+            .filter_map(|(name, json)| {
+                Bitmap::parse(&json)
+                    .and_then(|icon| self.icons.put(&name, icon))
+                    .err()
+                    .map(|e| format!("saved icon {name:?} dropped: {e}"))
             })
             .collect()
     }

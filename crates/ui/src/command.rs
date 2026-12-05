@@ -73,6 +73,13 @@ pub enum Command {
     GetValues,
     /// The built-in pages as screens for this layout, to start editing.
     GetDefaults,
+    GetIcons,
+    /// Adds or replaces an uploaded icon (see [`crate::own_icons`]).
+    PutIcon {
+        name: String,
+        icon: Value,
+    },
+    DeleteIcon(String),
     /// A message on a topic that values are bound to.
     Bound {
         topic: String,
@@ -107,6 +114,7 @@ impl Command {
                 | Self::GetScreens
                 | Self::GetValues
                 | Self::GetDefaults
+                | Self::GetIcons
                 | Self::GetLog
         )
     }
@@ -259,6 +267,17 @@ pub fn execute(app: &mut App, env: &Env, command: Command) -> Result<Reply, Reje
         Command::GetScreens => return Ok(Reply::Json(screens_json(app))),
         Command::GetValues => return Ok(Reply::Json(values_json(app))),
         Command::GetDefaults => return Ok(Reply::Json(defaults_json(app))),
+        Command::GetIcons => return Ok(Reply::Json(app.icons().to_json())),
+        Command::PutIcon { name, icon } => {
+            app.put_icon(&name, &icon).map_err(|e| reject(400, e))?;
+            ok()
+        }
+        Command::DeleteIcon(name) => {
+            if !app.remove_icon(&name) {
+                return Err(reject(404, format!("no icon {name:?}")));
+            }
+            ok()
+        }
         Command::Bound { topic, payload } => {
             app.apply_bound(&topic, &payload)
                 .map_err(|e| reject(400, e))?;

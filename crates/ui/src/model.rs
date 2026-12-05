@@ -703,6 +703,8 @@ pub enum Effect {
     },
     /// Store [`crate::App::saved_screens_json`] on the device.
     SaveScreens,
+    /// Store [`crate::App::icons`] (as JSON) on the device.
+    SaveIcons,
     /// Clear the retained `<prefix>/data/screen/<name>`: the screen is now
     /// saved on the device, or was deleted in the web app.
     ClearPushedScreen {

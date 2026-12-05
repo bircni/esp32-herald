@@ -164,8 +164,9 @@ fn live_key(app: &App, w: &Widget, env: &Env) -> i64 {
         | Widget::List { .. }
         | Widget::Grid { .. }
         | Widget::Progress { .. }
-        | Widget::Text { .. }
-        | Widget::Icon { .. } => 0,
+        | Widget::Text { .. } => 0,
+        // An uploaded icon may change under the same name.
+        Widget::Icon { .. } => app.icons.rev() as i64,
         Widget::Date
         | Widget::Hours
         | Widget::Days
@@ -481,7 +482,8 @@ fn widget(app: &App, widget: &Widget, c: &mut Canvas<'_>, env: &Env, cell: &Cell
                 cy - size as i32 / 2
             };
             let at = Point::new(cx, top + size as i32 / 2);
-            icons::symbol(c, *icon, at, size as u32, 1.8, cell.color(*color, t.accent));
+            let color = cell.color(*color, t.accent);
+            icons::draw(c, &app.icons, icon, (at, size as u32), 1.8, color);
             if !value.is_empty() {
                 let y = cell.y() + (cell.h() as f32 * 0.7) as i32;
                 cell.centered(c, value, y, (cell.big() * 0.7).min(30.0), t.fg);

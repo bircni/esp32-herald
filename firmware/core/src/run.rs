@@ -130,6 +130,11 @@ where
             log::warn!("{problem}");
         }
     }
+    if let Some(icons) = storage.icons() {
+        for problem in app.restore_icons(&icons) {
+            log::warn!("{problem}");
+        }
+    }
     let shared = Arc::new(Shared::new(app, storage, net::running_slot()));
     if B::NETWORK {
         net::spawn(Arc::clone(&shared), modem, sysloop, nvs)?;

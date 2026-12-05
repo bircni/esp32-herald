@@ -139,6 +139,9 @@ impl Shared {
                     lock(&self.storage).save_wifi(&WifiCredentials { ssid, password });
                     self.schedule_restart();
                 }
+                Effect::SaveIcons => {
+                    lock(&self.storage).save_icons(&app.icons().to_json().to_string());
+                }
                 Effect::SaveScreens => {
                     lock(&self.storage).save_screens(&app.saved_screens_json());
                 }
