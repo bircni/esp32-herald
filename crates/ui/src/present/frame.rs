@@ -387,9 +387,9 @@ mod tests {
         crate::command::execute(&mut a, &e, crate::command::Command::State).unwrap();
         assert!(p.next(&mut a, &e).is_none(), "reading changes nothing");
 
-        // Drawn, though paging the single portrait page shows the same.
+        // Drawn, though going home from home shows the same.
         let drawn_for = p.drawn_for;
-        a.act(Action::Next, &e);
+        a.act(Action::Home, &e);
         p.next(&mut a, &e);
         assert_ne!(p.drawn_for, drawn_for, "a button");
 

@@ -31,7 +31,13 @@ pub const MAX_ROWS: usize = 6;
 pub const MAX_VALUES: usize = 48;
 pub const NAME_MAX: usize = 24;
 /// Names of built-in views, and the rotation entry for all screens.
-const RESERVED: [&str; 4] = ["home", "forecast", "calendar", crate::model::ALL_SCREENS];
+const RESERVED: [&str; 5] = [
+    "home",
+    "forecast",
+    "calendar",
+    "info",
+    crate::model::ALL_SCREENS,
+];
 const TEXT_MAX: usize = 120;
 const LABEL_MAX: usize = 24;
 
@@ -381,6 +387,45 @@ pub struct Entry {
     pub key: i64,
 }
 
+impl Entry {
+    /// A screen kept in RAM, from its template.
+    ///
+    /// # Errors
+    /// When the template is not a valid screen.
+    pub fn new(name: &str, template: Value, values: &Values) -> Result<Self, String> {
+        check_template(&template)?;
+        let screen = resolve(&template, values)?;
+        Ok(Self {
+            name: name.to_owned(),
+            keys: values::keys(&template),
+            template,
+            key: content_key(&screen),
+            screen,
+            saved: false,
+            until_ms: None,
+        })
+    }
+
+    /// Fills the screen again if it uses `key`; returns whether what is
+    /// drawn changed.
+    pub fn refill(&mut self, key: &str, values: &Values) -> bool {
+        if !self.keys.contains(key) {
+            return false;
+        }
+        // Checked on arrival; values cannot make a template invalid, only
+        // widgets fall back to a dash.
+        let Ok(screen) = resolve(&self.template, values) else {
+            return false;
+        };
+        if screen == self.screen {
+            return false;
+        }
+        self.key = content_key(&screen);
+        self.screen = screen;
+        true
+    }
+}
+
 /// The screens in fixed slots, so a view can refer to one by its slot
 /// while others come and go.
 #[derive(Debug, Default)]
@@ -414,9 +459,9 @@ impl Screens {
                 "{name:?} is taken by a built-in view; pick another name"
             ));
         }
-        check_template(&template)?;
-        let screen = resolve(&template, values)?;
-        let until_ms = screen.lifetime.map(|s| now_ms + u64::from(s) * 1000);
+        let mut entry = Entry::new(name, template, values)?;
+        entry.saved = saved;
+        entry.until_ms = entry.screen.lifetime.map(|s| now_ms + u64::from(s) * 1000);
         let slot = match self.slot(name) {
             Some(slot) => slot,
             None => self
@@ -425,15 +470,6 @@ impl Screens {
                 .position(Option::is_none)
                 .ok_or_else(|| format!("at most {MAX_SCREENS} screens; remove one first"))?
                 as u8,
-        };
-        let entry = Entry {
-            name: name.to_owned(),
-            keys: values::keys(&template),
-            template,
-            key: content_key(&screen),
-            screen,
-            saved,
-            until_ms,
         };
         let cell = &mut self.slots[usize::from(slot)];
         if cell.as_ref() != Some(&entry) {
@@ -455,17 +491,7 @@ impl Screens {
     /// Fills the screens that use `key` again, after its value changed.
     pub fn refill(&mut self, key: &str, values: &Values) {
         for entry in self.slots.iter_mut().flatten() {
-            if !entry.keys.contains(key) {
-                continue;
-            }
-            // Checked on arrival; values cannot make a template invalid,
-            // only widgets fall back to a dash.
-            let Ok(screen) = resolve(&entry.template, values) else {
-                continue;
-            };
-            if screen != entry.screen {
-                entry.key = content_key(&screen);
-                entry.screen = screen;
+            if entry.refill(key, values) {
                 self.rev += 1;
             }
         }

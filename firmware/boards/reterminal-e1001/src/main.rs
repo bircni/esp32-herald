@@ -7,6 +7,14 @@ mod epd;
 
 use anyhow::Result;
 use esp_idf_svc::hal::{
+    adc::{
+        attenuation::DB_12,
+        oneshot::{
+            AdcChannelDriver, AdcDriver,
+            config::{AdcChannelConfig, Calibration},
+        },
+    },
+    delay::FreeRtos,
     gpio::{AnyIOPin, PinDriver, Pull},
     spi::{
         Dma, SpiDeviceDriver, SpiDriver,
@@ -20,7 +28,7 @@ use ui::Action;
 use crate::epd::Epd;
 
 /// Every pin the board uses, see `board.rs`.
-const PINS: [i32; 9] = [7, 9, 10, 11, 12, 13, 3, 4, 5];
+const PINS: [i32; 10] = [7, 9, 10, 11, 12, 13, 3, 4, 5, 21];
 
 fn main() -> Result<()> {
     let (p, start) = herald_esp::start(board::NAME)?;
@@ -50,7 +58,24 @@ fn main() -> Result<()> {
         (PinDriver::input(p.pins.gpio4, Pull::Up)?, Action::Next),
         (PinDriver::input(p.pins.gpio3, Pull::Up)?, Action::Home),
     ]);
+    // The battery sits behind a 1:2 divider that GPIO21 switches on, so
+    // it draws nothing between readings.
+    let mut divider = PinDriver::output(p.pins.gpio21)?;
+    let config = AdcChannelConfig {
+        attenuation: DB_12,
+        calibration: Calibration::Curve,
+        ..AdcChannelConfig::default()
+    };
+    let mut adc = AdcChannelDriver::new(AdcDriver::new(p.adc1)?, p.pins.gpio1, &config)?;
+    let battery = move || {
+        divider.set_high().ok()?;
+        FreeRtos::delay_ms(board::BATTERY_SETTLE_MS);
+        let mv = adc.read().ok();
+        let _ = divider.set_low();
+        mv.map(|mv| mv * 2)
+    };
     herald_epaper::keep_pins_in_sleep(&PINS)?;
 
-    herald_esp::run(Paper::new(epd, buttons), p.modem, start)
+    let paper = Paper::new(epd, buttons).with_battery(battery);
+    herald_esp::run(paper, p.modem, start)
 }

@@ -34,8 +34,8 @@ pub(crate) fn paint(app: &App, c: &mut Canvas<'_>, env: &Env, t: &Theme) {
         return;
     }
     match page(app) {
-        ViewId::Screen(slot) => {
-            if let Some(entry) = app.screens.get(slot) {
+        page @ (ViewId::Screen(_) | ViewId::Info) => {
+            if let Some(entry) = app.entry(page) {
                 let area = custom::Area {
                     width: W,
                     bottom: DOTS_Y - 12,
@@ -141,13 +141,15 @@ mod tests {
         a.save_screen("energy", screen, 0)
             .unwrap_or_else(|e| panic!("{e}"));
         let e = Env::default();
-        assert_eq!(pages(&a).len(), 2);
+        assert_eq!(pages(&a).len(), 3, "dashboard, screen, info");
         a.act(Action::Next, &e);
         assert!(matches!(a.view(), ViewId::Screen(_)));
+        a.act(Action::Next, &e);
+        assert_eq!(a.view(), ViewId::Info);
         a.act(Action::Next, &e);
         assert_eq!(a.view(), ViewId::Home, "wraps around");
         a.act(Action::Previous, &e);
-        assert!(matches!(a.view(), ViewId::Screen(_)));
+        assert_eq!(a.view(), ViewId::Info);
         a.act(Action::Home, &e);
         assert_eq!(a.view(), ViewId::Home);
         assert!(!a.take_refresh());

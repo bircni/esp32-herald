@@ -1,6 +1,6 @@
 # Plan: screens on the device, values from MQTT, editable built-ins
 
-**Status: proposed.**
+**Status: in progress** (see Steps).
 
 Goal: every page the device shows, the built-in ones included, is a
 screen you can edit in the web app. Screens are saved on the device and
@@ -139,6 +139,17 @@ From the device (new: `values`): `state/values` lists every key the
 screens use and whether it has a value, published when that changes, so
 Home Assistant and the designer can see what is still missing.
 
+### System values and the info page
+
+The device keeps its own state as values under `sys.`: `sys.hostname`,
+`sys.ip`, `sys.wifi` (good, fair, weak), `sys.mqtt`, `sys.topic`,
+`sys.battery`, `sys.version`, `sys.board`, `sys.language`, `sys.theme`.
+Senders cannot set them; any screen may use them. The **info page** is a
+built-in screen made of them, last in the page order, reached with the
+buttons or the web app and never by rotation. Boards that can measure
+their battery report it in `/api/state` and in `state` on MQTT
+(`"battery"`, percent or null).
+
 ## The designer
 
 - Two columns that both stay in view: the preview (sticky) and the
@@ -147,33 +158,53 @@ Home Assistant and the designer can see what is still missing.
   fonts as far as the browser has them.
 - Click a widget in the preview to edit it; drag to reorder or to move it
   in the grid; span handles on the selected widget.
-- Real controls: colour swatches, style as a toggle, numbers as numbers,
-  chart values as a list, and for every field a placeholder picker that
-  lists known keys with their current values (`{solar}` = 3.2).
+- Real controls: colour swatches (only on boards with a colour screen),
+  style as a toggle, numbers as numbers, chart values as a list, and for
+  every field a placeholder picker that lists known keys with their
+  current values (`{solar}` = 3.2).
+- **Sample values**: each placeholder can get a sample in the designer,
+  used by the preview while the real value is missing, to try a screen
+  before anything publishes to it. Samples stay in the browser.
+- **Icon picker**: the icons as a grid to choose from, with search.
 - A Values panel: all keys, current value, where it comes from (Herald
   topic or binding), and the topic to publish to, ready to copy.
 - Built-in screens in the same list with "default" or "edited" and
   Reset to default. The JSON stays available under "Advanced".
+
+## Icons
+
+- Icons you add yourself, AWTRIX style: `PUT /api/icons/<name>` (or
+  upload in the web app) with a small monochrome image (PNG or a pixel
+  list), saved on the device within the budget, usable like built-in
+  icons by name. No icon sets are bundled from other projects.
+- Icons and colours that follow a value: an `icon` or `color` field may
+  list rules, the first that matches wins, like a gauge's zones:
+  `"icon": [{"below": 0, "icon": "snow"}, {"above": 25, "icon": "sun"},
+  {"icon": "cloud"}]` with the widget's value (or `"of": "{key}"`).
 
 ## Steps
 
 Each step ends green (tests, clippy on host and firmware) and checked on
 the reTerminal and in the simulator. Commit per step.
 
-1. **Values and placeholders.** `data/value/<key>`, `/api/values`,
+1. **Values and placeholders.** (done) `data/value/<key>`, `/api/values`,
    placeholder substitution with formats, `state/values`. Screens keep
    their current storage.
-2. **Screens on the device.** NVS storage with the budget, save instead
+2. **Screens on the device.** (done) NVS storage with the budget, save instead
    of publish, takeover and rejection rules for MQTT screens.
+2b. **Info page and battery.** System values, the info page, battery on
+   the reTerminal. (done)
 3. **Bindings.** Saved on the device; subscribe to bound topics; JSON
    field extraction.
 4. **Grid and data widgets.** Grid with spans, frameless widgets,
-   `date`, `hours`, `days`, `feed`, `month`, `sun`; 12 widgets.
+   `date`, `hours`, `days`, `feed`, `month`, `sun`; 12 widgets; icon and
+   colour rules that follow a value.
 5. **Built-ins as default screens.** Defaults per layout that look like
    today's views (checked against the current screenshots), overrides,
    reset; remove the fixed home, forecast and calendar code.
 6. **Designer.** The new editor described above, with the per-board
-   preview.
+   preview, sample values and the icon picker.
+6b. **Own icons.** Upload and store icons on the device.
 7. **Docs.** `docs/mqtt-and-http.md`, the guide, README.
 
 ## Open questions

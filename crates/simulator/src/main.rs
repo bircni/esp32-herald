@@ -96,6 +96,7 @@ impl Shared {
             rssi: Some(-48),
             heap_free: None,
             firmware_slot: None,
+            battery: None,
         }
     }
 

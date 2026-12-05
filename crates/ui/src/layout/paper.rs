@@ -52,11 +52,12 @@ impl Col {
     }
 }
 
-/// The dashboard, then every custom screen.
+/// The dashboard, every custom screen, then the info page.
 #[must_use]
 pub fn pages(app: &App) -> Vec<ViewId> {
     std::iter::once(ViewId::Home)
         .chain(app.screens.ordered().into_iter().map(ViewId::Screen))
+        .chain([ViewId::Info])
         .collect()
 }
 
@@ -65,6 +66,7 @@ pub fn pages(app: &App) -> Vec<ViewId> {
 pub fn page(app: &App) -> ViewId {
     match app.view {
         ViewId::Screen(slot) if app.screens.get(slot).is_some() => app.view,
+        ViewId::Info => ViewId::Info,
         ViewId::Home | ViewId::Forecast | ViewId::Calendar | ViewId::Screen(_) => ViewId::Home,
     }
 }

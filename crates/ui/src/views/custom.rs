@@ -134,8 +134,8 @@ fn live_key(app: &App, w: &Widget, env: &Env) -> i64 {
     }
 }
 
-pub(crate) fn regions(app: &App, slot: u8, env: &Env) -> Vec<Region> {
-    let Some(entry) = app.screens.get(slot) else {
+pub(crate) fn regions(app: &App, entry: Option<&Entry>, env: &Env) -> Vec<Region> {
+    let Some(entry) = entry else {
         return vec![region(super::area(), &[-1])];
     };
     let titled = !entry.screen.title.is_empty();
@@ -159,8 +159,14 @@ pub(crate) fn regions(app: &App, slot: u8, env: &Env) -> Vec<Region> {
     regions
 }
 
-pub(crate) fn paint(app: &App, slot: u8, c: &mut Canvas<'_>, env: &Env, theme: &Theme) {
-    let Some(entry) = app.screens.get(slot) else {
+pub(crate) fn paint(
+    app: &App,
+    entry: Option<&Entry>,
+    c: &mut Canvas<'_>,
+    env: &Env,
+    theme: &Theme,
+) {
+    let Some(entry) = entry else {
         return;
     };
     paint_entry(app, entry, c, env, theme, LANDSCAPE);

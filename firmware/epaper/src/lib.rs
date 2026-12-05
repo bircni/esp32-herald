@@ -49,6 +49,7 @@ pub struct Paper<'d, P> {
     buttons: Buttons<'d>,
     present: FramePresenter,
     next_render: Instant,
+    battery: Option<Box<dyn FnMut() -> Option<u16> + 'd>>,
 }
 
 impl<'d, P: Panel> Paper<'d, P> {
@@ -61,7 +62,15 @@ impl<'d, P: Panel> Paper<'d, P> {
             // buffer goes to PSRAM.
             present: FramePresenter::new(longest as usize),
             next_render: Instant::now(),
+            battery: None,
         }
+    }
+
+    /// Reads the battery with `read`, which returns millivolts.
+    #[must_use]
+    pub fn with_battery(mut self, read: impl FnMut() -> Option<u16> + 'd) -> Self {
+        self.battery = Some(Box::new(read));
+        self
     }
 }
 
@@ -79,6 +88,10 @@ impl<P: Panel> herald_esp::Board for Paper<'_, P> {
             self.next_render = Instant::now();
         }
         app.tick(env);
+    }
+
+    fn battery_mv(&mut self) -> Option<u16> {
+        self.battery.as_mut().and_then(|read| read())
     }
 
     fn present(&mut self, shared: &Shared, env: &Env) {

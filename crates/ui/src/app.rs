@@ -6,13 +6,14 @@ use serde_json::Value;
 use crate::{
     action::Action,
     feed::{Feed, Item},
+    info,
     layout::Layout,
     model::{
         ALL_SCREENS, Beep, Calibration, Effect, Env, ItemColor, Led, NetState, RawTouch, Settings,
         ViewId,
     },
     profile::Profile,
-    screen::Screens,
+    screen::{Entry, Screens},
     theme::Theme,
     touch::{Fed, Touch},
     values::{Reading, Values},
@@ -57,6 +58,11 @@ pub struct App {
     pub(crate) screens: Screens,
     /// Readings that fill the screens' placeholders.
     values: Values,
+    /// The info page, and the language it was made in.
+    info: Option<Entry>,
+    info_lang: crate::i18n::Language,
+    /// When the system values (`sys.*`) were last updated.
+    system_at_ms: Option<u64>,
     /// Night mode applies right now (updated every tick).
     night_now: bool,
     /// Night mode applies and nothing has lit the screen (every tick).
@@ -85,6 +91,7 @@ impl App {
     /// without touch ignore it.
     #[must_use]
     pub fn new(profile: Profile, settings: Settings, calibration: Option<Calibration>) -> Self {
+        let info_lang = settings.language;
         Self {
             profile,
             settings,
@@ -98,6 +105,9 @@ impl App {
             weather_ms: 0,
             screens: Screens::default(),
             values: Values::default(),
+            info: Entry::new("info", info::template(info_lang), &Values::default()).ok(),
+            info_lang,
+            system_at_ms: None,
             night_now: false,
             night_dim: false,
             night_wake_until_ms: 0,
@@ -211,13 +221,25 @@ impl App {
         &self.screens
     }
 
-    /// Views in swipe order: the built-in ones, then custom screens by name.
+    /// Views in swipe order: the built-in ones, custom screens by name,
+    /// then the info page.
     #[must_use]
     pub fn nav_order(&self) -> Vec<ViewId> {
         ViewId::BUILT_IN
             .into_iter()
             .chain(self.screens.ordered().into_iter().map(ViewId::Screen))
+            .chain([ViewId::Info])
             .collect()
+    }
+
+    /// The screen a view shows, for custom screens and the info page.
+    #[must_use]
+    pub fn entry(&self, view: ViewId) -> Option<&Entry> {
+        match view {
+            ViewId::Screen(slot) => self.screens.get(slot),
+            ViewId::Info => self.info.as_ref(),
+            ViewId::Home | ViewId::Forecast | ViewId::Calendar => None,
+        }
     }
 
     #[must_use]
@@ -228,7 +250,9 @@ impl App {
                 .screens
                 .get(slot)
                 .map_or_else(String::new, |e| e.name.clone()),
-            (None, ViewId::Home | ViewId::Forecast | ViewId::Calendar) => String::new(),
+            (None, ViewId::Home | ViewId::Forecast | ViewId::Calendar | ViewId::Info) => {
+                String::new()
+            }
         }
     }
 
@@ -367,10 +391,57 @@ impl App {
     /// # Errors
     /// When the key is invalid or the store is full.
     pub fn set_value(&mut self, key: &str, reading: Option<Reading>) -> Result<(), String> {
-        if self.values.set(key, reading)? {
-            self.screens.refill(key, &self.values);
+        if key.starts_with(info::PREFIX) {
+            return Err(format!(
+                "{}* values come from the device itself",
+                info::PREFIX
+            ));
         }
+        self.store_value(key, reading)?;
         Ok(())
+    }
+
+    /// Sets a value and fills what uses it again; returns whether
+    /// anything drawn changed.
+    fn store_value(&mut self, key: &str, reading: Option<Reading>) -> Result<bool, String> {
+        if !self.values.set(key, reading)? {
+            return Ok(false);
+        }
+        let rev = self.screens.rev();
+        self.screens.refill(key, &self.values);
+        let info = self
+            .info
+            .as_mut()
+            .is_some_and(|i| i.refill(key, &self.values));
+        Ok(info || self.screens.rev() != rev)
+    }
+
+    /// Brings the system values (`sys.*`) and the info page up to date,
+    /// once a second.
+    fn update_system(&mut self, env: &Env) {
+        if self
+            .system_at_ms
+            .is_some_and(|at| env.now_ms.saturating_sub(at) < 1000)
+        {
+            return;
+        }
+        self.system_at_ms = Some(env.now_ms);
+        let mut changed = self.info_lang != self.settings.language;
+        if changed {
+            self.info_lang = self.settings.language;
+            self.info = Entry::new("info", info::template(self.info_lang), &self.values).ok();
+        }
+        for (key, text) in info::system_values(&self.settings, &self.profile, env) {
+            let reading = text.map(|t| Reading {
+                value: Value::from(t),
+                unit: String::new(),
+            });
+            let key = format!("{}{key}", info::PREFIX);
+            changed |= self.store_value(&key, reading).unwrap_or(false);
+        }
+        if changed {
+            self.note_change();
+        }
     }
 
     /// Removes a screen; a saved one is also removed from the device.
@@ -562,6 +633,7 @@ impl App {
     /// rotation.
     pub fn tick(&mut self, env: &Env) {
         let now = env.now_ms;
+        self.update_system(env);
         self.feed.expire(now);
         self.screens.expire(now);
         self.leave_missing_screen();
@@ -616,7 +688,8 @@ impl App {
         self.last_switch_ms = now;
     }
 
-    /// `rotate_views` resolved to existing views, without repeats.
+    /// `rotate_views` resolved to existing views, without repeats. The
+    /// info page is only ever shown on request.
     fn rotation_order(&self) -> Vec<ViewId> {
         let mut order = Vec::new();
         for name in &self.settings.rotate_views {
@@ -630,7 +703,7 @@ impl App {
                 self.view_by_name(name).into_iter().collect::<Vec<_>>()
             };
             for v in views {
-                if !order.contains(&v) {
+                if v != ViewId::Info && !order.contains(&v) {
                     order.push(v);
                 }
             }
@@ -789,7 +862,7 @@ mod tests {
         assert_eq!(a.view(), ViewId::Forecast, "vertical swipes do nothing");
         swipe(&mut a, 2_000, (100, 160), (400, 160));
         swipe(&mut a, 3_000, (100, 160), (400, 160));
-        assert_eq!(a.view(), ViewId::Calendar, "wraps around");
+        assert_eq!(a.view(), ViewId::Info, "wraps around to the info page");
     }
 
     #[test]
@@ -801,6 +874,24 @@ mod tests {
         assert_eq!(a.view(), ViewId::Home, "the wake-up press did nothing else");
         a.act(Action::Next, &env_at(2_000, 12));
         assert_eq!(a.view(), ViewId::Forecast);
+    }
+
+    #[test]
+    fn the_info_page_is_last_and_never_rotated() {
+        let mut a = rotating(&["home", "info"]);
+        assert_eq!(a.nav_order().last(), Some(&ViewId::Info));
+        assert_eq!(a.rotation_order(), [ViewId::Home]);
+        a.set_view(ViewId::Calendar, 0);
+        a.act(Action::Next, &env_at(1_000, 12));
+        assert_eq!(a.view(), ViewId::Info, "reached by stepping");
+        a.tick(&Env {
+            now_ms: 5_000,
+            rssi: Some(-80),
+            ..Env::default()
+        });
+        let info = a.entry(ViewId::Info).unwrap();
+        assert_eq!(info.screen.title, "herald");
+        assert!(a.set_value("sys.ip", None).is_err(), "the device's own");
     }
 
     #[test]

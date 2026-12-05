@@ -73,8 +73,8 @@ pub(crate) fn paint(app: &App, c: &mut Canvas<'_>, env: &Env, t: &Theme, size: S
         return;
     }
     match paper::page(app) {
-        ViewId::Screen(slot) => {
-            if let Some(entry) = app.screens.get(slot) {
+        page @ (ViewId::Screen(_) | ViewId::Info) => {
+            if let Some(entry) = app.entry(page) {
                 let area = custom::Area {
                     width: g.w,
                     bottom: g.dots_y() - 10,

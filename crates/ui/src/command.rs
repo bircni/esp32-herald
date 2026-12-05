@@ -538,6 +538,7 @@ pub fn state(app: &App, env: &Env) -> Value {
         "version": crate::VERSION,
         "uptime_s": env.now_ms / 1000,
         "view": app.view_name(current),
+        "battery": env.battery.map(|b| json!({ "percent": b.percent, "millivolts": b.millivolts })),
         "views": views,
         "asleep": app.is_asleep(),
         "night": app.is_night(),
@@ -631,8 +632,8 @@ mod tests {
         );
         assert_eq!(
             s["views"].as_array().map(Vec::len),
-            Some(1),
-            "e-paper pages: only the dashboard"
+            Some(2),
+            "e-paper pages: the dashboard and the info page"
         );
         paper.set_view(ViewId::Forecast, 0);
         assert_eq!(state(&paper, &env)["view"], "home", "the page shown");

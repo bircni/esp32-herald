@@ -14,6 +14,9 @@ pub enum ViewId {
     Forecast,
     Calendar,
     Screen(u8),
+    /// The device's own state: address, MQTT, battery, settings. Reached
+    /// by stepping through the pages or the web app, never by rotation.
+    Info,
 }
 
 impl ViewId {
@@ -27,6 +30,7 @@ impl ViewId {
             Self::Home => Some("home"),
             Self::Forecast => Some("forecast"),
             Self::Calendar => Some("calendar"),
+            Self::Info => Some("info"),
             Self::Screen(_) => None,
         }
     }
@@ -35,6 +39,7 @@ impl ViewId {
     pub fn built_in(name: &str) -> Option<Self> {
         Self::BUILT_IN
             .into_iter()
+            .chain([Self::Info])
             .find(|v| v.built_in_name() == Some(name))
     }
 }
@@ -614,6 +619,55 @@ pub struct Env {
     pub heap_free: Option<u32>,
     /// The firmware slot running now, e.g. `ota_0`; `None` without OTA.
     pub firmware_slot: Option<String>,
+    /// `None` on boards without a battery.
+    pub battery: Option<Battery>,
+}
+
+/// A battery's charge, read by the board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Battery {
+    pub millivolts: u16,
+    pub percent: u8,
+}
+
+impl Battery {
+    /// Resting voltage of a lithium cell against its charge, from full to
+    /// empty; the charge in between is interpolated.
+    const CURVE: [(u16, u8); 11] = [
+        (4200, 100),
+        (4100, 90),
+        (4000, 80),
+        (3920, 70),
+        (3870, 60),
+        (3830, 50),
+        (3790, 40),
+        (3760, 30),
+        (3730, 20),
+        (3680, 10),
+        (3300, 0),
+    ];
+
+    /// The charge of a single lithium cell at `millivolts`.
+    #[must_use]
+    pub fn from_millivolts(millivolts: u16) -> Self {
+        let percent = Self::CURVE
+            .windows(2)
+            .find(|pair| millivolts >= pair[1].0)
+            .map_or(0, |pair| {
+                let ((hi_mv, hi_pct), (lo_mv, lo_pct)) = (pair[0], pair[1]);
+                if millivolts >= hi_mv {
+                    return hi_pct;
+                }
+                let span = u32::from(hi_mv - lo_mv);
+                let above = u32::from(millivolts - lo_mv);
+                let pct = u32::from(lo_pct) + above * u32::from(hi_pct - lo_pct) / span;
+                pct as u8
+            });
+        Self {
+            millivolts,
+            percent,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -648,6 +702,17 @@ pub enum Effect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn battery_charge_follows_the_cell_voltage() {
+        let pct = |mv| Battery::from_millivolts(mv).percent;
+        assert_eq!(pct(4300), 100, "charging");
+        assert_eq!(pct(4200), 100);
+        assert_eq!(pct(4050), 85);
+        assert_eq!(pct(3830), 50);
+        assert_eq!(pct(3300), 0);
+        assert_eq!(pct(3000), 0, "flat");
+    }
 
     #[test]
     fn hex_colors() {

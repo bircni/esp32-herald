@@ -31,7 +31,9 @@ pub(crate) fn regions(app: &App, showing: Showing, env: &Env) -> Vec<Region> {
                 ViewId::Home => views::home::regions(app, env),
                 ViewId::Forecast => views::forecast::regions(app, env),
                 ViewId::Calendar => views::calendar::regions(app, env),
-                ViewId::Screen(slot) => views::custom::regions(app, slot, env),
+                ViewId::Screen(_) | ViewId::Info => {
+                    views::custom::regions(app, app.entry(view), env)
+                }
             };
             let (i, n) = nav_position(app);
             regions.push(views::nav_region(i, n));
@@ -52,7 +54,9 @@ pub(crate) fn paint(app: &App, showing: Showing, c: &mut Canvas<'_>, env: &Env, 
                 ViewId::Home => views::home::paint(app, c, env, theme),
                 ViewId::Forecast => views::forecast::paint(app, c, env, theme),
                 ViewId::Calendar => views::calendar::paint(app, c, env, theme),
-                ViewId::Screen(slot) => views::custom::paint(app, slot, c, env, theme),
+                ViewId::Screen(_) | ViewId::Info => {
+                    views::custom::paint(app, app.entry(view), c, env, theme);
+                }
             }
             let (i, n) = nav_position(app);
             views::paint_nav(c, i, n, theme);

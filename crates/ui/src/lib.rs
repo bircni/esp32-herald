@@ -13,6 +13,7 @@ pub mod feed;
 pub mod gesture;
 pub mod gfx;
 pub mod i18n;
+pub mod info;
 pub mod layout;
 pub mod logbuf;
 pub mod model;

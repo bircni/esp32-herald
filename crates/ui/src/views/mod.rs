@@ -44,8 +44,9 @@ pub(crate) fn region(rect: Rectangle, parts: &[i64]) -> Region {
 const NAV_Y: i32 = 312;
 const NAV_SPACING: i32 = 14;
 
-/// Most dots there can be: the built-in views and every custom screen.
-const NAV_MAX: i32 = (ViewId::BUILT_IN.len() + crate::screen::MAX_SCREENS) as i32;
+/// Most dots there can be: the built-in views, every custom screen and
+/// the info page.
+const NAV_MAX: i32 = (ViewId::BUILT_IN.len() + crate::screen::MAX_SCREENS + 1) as i32;
 
 const fn nav_left(n: usize) -> i32 {
     240 - NAV_SPACING * (n as i32 - 1) / 2

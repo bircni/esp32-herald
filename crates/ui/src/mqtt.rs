@@ -310,6 +310,8 @@ impl Report {
                     "items": app.feed().len(),
                     "weather": app.weather().is_some(),
                     "firmware_slot": env.firmware_slot,
+                    // Percent, or null on boards without a battery.
+                    "battery": env.battery.map(|b| b.percent),
                 })
                 .to_string()
             }

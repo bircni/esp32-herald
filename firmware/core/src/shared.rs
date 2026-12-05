@@ -19,6 +19,7 @@ pub struct Shared {
     net: Mutex<NetState>,
     mqtt: Mutex<Option<bool>>,
     rssi: Mutex<Option<i8>>,
+    battery: Mutex<Option<ui::model::Battery>>,
     /// The running firmware slot, e.g. `ota_0`.
     firmware_slot: Option<String>,
     /// Pushed screens whose retained MQTT message to clear. Drained by
@@ -46,6 +47,7 @@ impl Shared {
             net: Mutex::new(NetState::Offline),
             mqtt: Mutex::new(None),
             rssi: Mutex::new(None),
+            battery: Mutex::new(None),
             firmware_slot,
             outbox: Mutex::new(Vec::new()),
             storage: Mutex::new(storage),
@@ -74,7 +76,12 @@ impl Shared {
             rssi: *lock(&self.rssi),
             heap_free: Some(free_heap()),
             firmware_slot: self.firmware_slot.clone(),
+            battery: *lock(&self.battery),
         }
+    }
+
+    pub fn set_battery(&self, battery: Option<ui::model::Battery>) {
+        *lock(&self.battery) = battery;
     }
 
     pub fn set_rssi(&self, rssi: Option<i8>) {
