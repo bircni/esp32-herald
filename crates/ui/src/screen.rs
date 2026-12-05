@@ -199,7 +199,10 @@ pub enum Widget {
         color: Option<Color>,
     },
     /// A wrapped paragraph.
+    /// Line breaks (`\n`) start a new line.
     Text {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        label: String,
         #[serde(deserialize_with = "text")]
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -418,7 +421,10 @@ impl Widget {
                 Ok(())
             }
             Self::Countdown { label, .. } => check_len("label", label, LABEL_MAX),
-            Self::Text { text, .. } => check_len("text", text, TEXT_MAX),
+            Self::Text { label, text, .. } => {
+                check_len("label", label, LABEL_MAX)?;
+                check_len("text", text, TEXT_MAX)
+            }
             Self::Icon { label, value, .. } => {
                 check_len("label", label, LABEL_MAX)?;
                 check_len("value", value, LABEL_MAX)
@@ -699,7 +705,8 @@ fn apply_rules(fields: &mut serde_json::Map<String, Value>) {
             continue;
         };
         let chosen = rules.iter().find_map(|rule| {
-            let subject = rule.get("of").or(value.as_ref())?;
+            // Without a subject only a rule without a condition matches.
+            let subject = rule.get("of").or(value.as_ref()).unwrap_or(&Value::Null);
             matches(rule, subject).then(|| rule.get(field).cloned())?
         });
         match chosen {
@@ -1056,6 +1063,13 @@ mod tests {
     #[test]
     fn text_follows_rules_too() {
         use serde_json::json;
+        // A text widget has no value: rules compare their own `of`, and
+        // one without a condition always matches.
+        let text = json!({"widgets": [{"type": "text",
+            "text": [{"of": "{b}", "is": "-", "text": "{a}"}, {"text": "{a} and {b}"}]}]});
+        check_template(&text).unwrap();
+        let shown = resolve(&text, &Values::default()).unwrap();
+        assert!(matches!(&shown.widgets[0], Widget::Text { text, .. } if text == "-"));
         let template = json!({"widgets": [{"type": "icon", "label": "Open",
             "value": [{"of": "{open}", "is": "-", "value": "all closed"}, {"value": "{open}"}],
             "icon": [{"is": "all closed", "icon": "check"}, {"icon": "window"}]}]});

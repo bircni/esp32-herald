@@ -562,14 +562,21 @@ fn widget(app: &App, widget: &Widget, c: &mut Canvas<'_>, env: &Env, cell: &Cell
             );
             cell.centered(c, &text, cy + 6, cell.big(), cell.color(*color, t.accent));
         }
-        Widget::Text { text, color, size } => {
+        Widget::Text {
+            label,
+            text,
+            color,
+            size,
+        } => {
+            cell.label(c, label);
             // The size is the largest the text may take; it shrinks to fit.
             let fonts: &[Font] = match size {
                 TextSize::Small => &[Font::Body, Font::Small],
                 TextSize::Medium => &[Font::Medium, Font::Body, Font::Small],
                 TextSize::Large => &[Font::Big, Font::Medium, Font::Body, Font::Small],
             };
-            paragraph(c, cell, text, fonts, cell.color(*color, t.fg));
+            let area = cell.body(!label.trim().is_empty());
+            paragraph(c, cell, area, text, fonts, cell.color(*color, t.fg));
         }
         Widget::Icon {
             icon,
@@ -585,23 +592,34 @@ fn widget(app: &App, widget: &Widget, c: &mut Canvas<'_>, env: &Env, cell: &Cell
                 .then_some(value)
                 .filter(|v| !v.is_empty());
             let height = bottom - top;
-            let size = (height as f32 * if value.is_some() { 0.5 } else { 0.7 })
-                .min(cell.w() as f32 * 0.45)
-                .min(72.0);
-            let block = size as i32 + if value.is_some() { 36 } else { 0 };
-            let icon_y = i32::midpoint(top, bottom) - block / 2 + size as i32 / 2;
             let color = cell.color(*color, t.accent);
-            icons::draw(
-                c,
-                &app.icons,
-                icon,
-                (Point::new(cx, icon_y), size as u32),
-                1.8,
-                color,
-            );
-            if let Some(value) = value {
-                let y = icon_y + size as i32 / 2 + 22;
-                cell.centered(c, value, y, 26.0, t.fg);
+            let mid = i32::midpoint(top, bottom);
+            match value {
+                // Wide and low: the icon beside its text.
+                Some(value) if cell.w() > height * 2 => {
+                    let size = (height as f32 * 0.6).min(56.0) as i32;
+                    let font = fit(28.0, value, cell.w() - size - 52);
+                    let total = size + 16 + gfx::text_width(font, value);
+                    let left = cx - total / 2;
+                    let at = Point::new(left + size / 2, mid);
+                    icons::draw(c, &app.icons, icon, (at, size as u32), 1.8, color);
+                    let at = Point::new(left + size + 16, mid);
+                    gfx::text(c, font, value, at, Align::Left, t.fg);
+                }
+                _ => {
+                    let share = if value.is_some() { 0.5 } else { 0.7 };
+                    let size = (height as f32 * share)
+                        .min(cell.w() as f32 * 0.45)
+                        .min(72.0);
+                    let block = size as i32 + if value.is_some() { 36 } else { 0 };
+                    let icon_y = mid - block / 2 + size as i32 / 2;
+                    let at = Point::new(cx, icon_y);
+                    icons::draw(c, &app.icons, icon, (at, size as u32), 1.8, color);
+                    if let Some(value) = value {
+                        let y = icon_y + size as i32 / 2 + 22;
+                        cell.centered(c, value, y, 26.0, t.fg);
+                    }
+                }
             }
         }
         Widget::Clock => {
@@ -764,33 +782,67 @@ const fn line_height(font: Font) -> i32 {
     }
 }
 
-/// Word-wrapped and centred in the card, in the largest of `fonts` in
-/// which all of it fits (else the smallest, cut off).
-fn paragraph(c: &mut Canvas<'_>, cell: &Cell<'_>, text: &str, fonts: &[Font], color: Rgb565) {
-    let text = gfx::printable(fonts.last().copied().unwrap_or(Font::Body), text);
-    let text = text.as_str();
-    let (max_w, max_h) = (cell.w() - 28, cell.h() - 20);
-    let lines_in = |font: Font| gfx::wrap(font, text, max_w, usize::MAX);
+/// Word-wrapped and centred between `top` and `bottom`, in the largest
+/// of `fonts` in which all of it fits (else the smallest, cut off). Line
+/// breaks start a new paragraph, set apart by a hairline.
+fn paragraph(
+    c: &mut Canvas<'_>,
+    cell: &Cell<'_>,
+    (top, bottom): (i32, i32),
+    text: &str,
+    fonts: &[Font],
+    color: Rgb565,
+) {
+    let smallest = fonts.last().copied().unwrap_or(Font::Body);
+    let parts: Vec<String> = text
+        .lines()
+        .map(|l| gfx::printable(smallest, l))
+        .filter(|l| !l.is_empty())
+        .collect();
+    let max_w = cell.w() - 28;
+    // Each line with the paragraph it belongs to.
+    let lines_in = |font: Font| -> Vec<(usize, String)> {
+        parts
+            .iter()
+            .enumerate()
+            .flat_map(|(i, p)| {
+                gfx::wrap(font, p, max_w, usize::MAX)
+                    .into_iter()
+                    .map(move |l| (i, l))
+            })
+            .collect()
+    };
+    let height = |font: Font, lines: &[(usize, String)]| {
+        let gap = line_height(font) / 2;
+        lines.len() as i32 * line_height(font) + gap * (parts.len() as i32 - 1).max(0)
+    };
     let font = fonts
         .iter()
         .copied()
-        .find(|f| lines_in(*f).len() as i32 * line_height(*f) <= max_h)
-        .or_else(|| fonts.last().copied())
-        .unwrap_or(Font::Body);
+        .find(|f| height(*f, &lines_in(*f)) <= bottom - top)
+        .unwrap_or(smallest);
     let line_h = line_height(font);
-    let fit = (max_h / line_h).max(1) as usize;
-    let lines = gfx::wrap(font, text, max_w, fit);
-    let top = cell.cy() - line_h * lines.len() as i32 / 2;
-    for (i, line) in lines.iter().enumerate() {
-        let y = top + line_h * i as i32 + line_h / 2;
-        gfx::text(
-            c,
-            font,
-            line,
-            Point::new(cell.x() + 14, y),
-            Align::Left,
-            color,
-        );
+    let gap = line_h / 2;
+    let mut lines = lines_in(font);
+    while lines.len() > 1 && height(font, &lines) > bottom - top {
+        lines.pop();
+    }
+    let mut y = i32::midpoint(top, bottom) - height(font, &lines) / 2;
+    let mut last = None;
+    for (part, line) in &lines {
+        if last.is_some_and(|p| p != *part) {
+            let rule = y + gap / 2;
+            gfx::fill(
+                c,
+                gfx::rect(cell.x() + 14, rule, (max_w) as u32, 1),
+                cell.muted(),
+            );
+            y += gap;
+        }
+        last = Some(*part);
+        let at = Point::new(cell.x() + 14, y + line_h / 2);
+        gfx::text(c, font, line, at, Align::Left, color);
+        y += line_h;
     }
 }
 

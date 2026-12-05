@@ -109,7 +109,7 @@ row. `"frame": false` drops a widget's card. Up to 8 screens; names are
 | `grid` | `tiles`: up to 6 `{label, value, unit, color}` |
 | `progress` | `value`, `max` (100), `label`, `color` |
 | `countdown` | `until` (Unix time), `label`, `color`; counts down on the device |
-| `text` | `text` (up to 120 characters, wrapped), `size` (`small`, `medium`, `large`), `color` |
+| `text` | `text` (up to 120 characters, wrapped; `\n` starts a paragraph), `label`, `size` (`small`, `medium`, `large`: the largest it may take, it shrinks to fit), `color` |
 | `icon` | `icon`, `label`, `value`, `color` |
 | `clock`, `weather` | no fields |
 | `date`, `hours`, `days`, `feed`, `month`, `sun` | no fields: the date, the next hours and days of the forecast, the feed, this month, sunrise and sunset |
@@ -122,8 +122,8 @@ name of an icon of your own: a small one-colour picture uploaded in the web
 app (`PUT /api/icons/<name>`, up to 16 icons of 32x32). Numbers may also be
 strings, as Home Assistant templates render them.
 
-`icon` and `color` may follow the value: give a list of rules, the first
-that matches wins.
+`icon`, `color`, `value` and `text` may follow a value: give a list of
+rules, the first that matches wins.
 
 ```json
 {"type": "icon", "label": "Outside", "value": "{outside}",
@@ -133,3 +133,5 @@ that matches wins.
 
 A rule compares the widget's `value`, or its own `of` (e.g. `"of": "{door}"`),
 with `below`, `above` or `is`; a rule without a condition always matches.
+A missing value is `-`, so `[{"of": "{open}", "is": "-", "value": "all closed"},
+{"value": "{open}"}]` says "all closed" while nothing is open.
