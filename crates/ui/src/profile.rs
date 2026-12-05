@@ -68,8 +68,28 @@ impl Profile {
         rotatable: true,
     };
 
+    /// Seeed reTerminal E1001: 800x480 black-and-white 7.5" e-paper in
+    /// landscape, three buttons.
+    pub const RETERMINAL_E1001: Self = Self {
+        name: "reterminal-e1001",
+        width: 800,
+        height: 480,
+        color: false,
+        touch: false,
+        buttons: true,
+        backlight: false,
+        led: false,
+        speaker: false,
+        frame: true,
+        rotatable: false,
+    };
+
     /// Every known board.
-    pub const ALL: [Self; 2] = [Self::FREENOVE_35, Self::CROWPANEL_579];
+    pub const ALL: [Self; 3] = [
+        Self::FREENOVE_35,
+        Self::CROWPANEL_579,
+        Self::RETERMINAL_E1001,
+    ];
 
     #[must_use]
     pub fn by_name(name: &str) -> Option<Self> {

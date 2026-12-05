@@ -45,6 +45,7 @@ landscape (chosen on the web app's Display page) it is three columns:
 |---|---|---|---|
 | Freenove ESP32 Display 3.5" (FNK0103) | `freenove-35` | 480x320 colour TFT | touch |
 | Elecrow CrowPanel ESP32 5.79" E-Paper | `crowpanel-579` | 272x792 e-paper, upright or landscape | rotary switch, buttons |
+| Seeed reTerminal E1001 | `reterminal-e1001` | 800x480 7.5" e-paper, landscape | buttons |
 
 Another board is one small crate with its pins and drivers; see
 [Adding a board](docs/adding-a-board.md).

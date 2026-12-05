@@ -1,0 +1,32 @@
+[package]
+name = "herald-reterminal-e1001"
+description = "Herald on the Seeed reTerminal E1001 7.5\" e-paper display."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "herald-reterminal-e1001"
+harness = false # no host test harness on the target; logic tests live in crates/ui
+
+# Paths are relative to the firmware workspace.
+[package.metadata.esp-idf-sys]
+esp_idf_sdkconfig_defaults = ["sdkconfig.defaults", "boards/reterminal-e1001/sdkconfig.defaults"]
+
+[dependencies]
+herald-esp.workspace = true
+herald-epaper.workspace = true
+ui.workspace = true
+log.workspace = true
+anyhow.workspace = true
+esp-idf-svc.workspace = true
+
+[build-dependencies]
+embuild.workspace = true
+
+[lints]
+workspace = true

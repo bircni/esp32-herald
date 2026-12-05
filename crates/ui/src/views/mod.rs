@@ -16,6 +16,7 @@ pub mod forecast;
 pub mod home;
 pub mod icons;
 pub mod menu;
+pub mod qr;
 pub mod setup;
 
 /// The size these views are laid out for: the landscape TFT.

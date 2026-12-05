@@ -3,7 +3,7 @@
 # one command per board.
 [workspace]
 resolver = "2"
-members = ["core", "boards/*"]
+members = ["core", "epaper", "boards/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,6 +16,7 @@ publish = false
 
 [workspace.dependencies]
 herald-esp = { path = "core" }
+herald-epaper = { path = "epaper" }
 ui = { path = "../crates/ui" }
 log = "0.4"
 anyhow = "1"

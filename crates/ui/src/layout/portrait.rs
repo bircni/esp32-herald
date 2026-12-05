@@ -15,7 +15,7 @@ use crate::{
     i18n::{Language, Text},
     model::{Env, NetState, ViewId},
     theme::Theme,
-    views::{custom, icons},
+    views::{custom, icons, qr},
     weather::{Weather, deg},
 };
 
@@ -116,6 +116,16 @@ fn paint_setup(c: &mut Canvas<'_>, env: &Env, lang: Language, t: &Theme) {
     center(c, COL, Font::Bold, &format!("http://{ip}"), 354, t.fg);
     center(c, COL, Font::Body, say(Text::EnterHomeWifi), 418, t.fg);
     center(c, COL, Font::Body, say(Text::Band), 442, t.fg);
+    rule(c, COL, 474, t);
+    let side = qr::paint(
+        c,
+        &qr::wifi_text(ssid, password),
+        Point::new(W / 2, 610),
+        220,
+    );
+    if side > 0 {
+        center(c, COL, Font::Body, say(Text::ScanToJoin), 740, t.fg);
+    }
 }
 
 #[cfg(test)]

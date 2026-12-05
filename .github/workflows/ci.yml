@@ -62,7 +62,7 @@ jobs:
       fail-fast: false
       matrix:
         # One entry per crate in firmware/boards; see docs/adding-a-board.md.
-        board: [freenove-35, crowpanel-579]
+        board: [freenove-35, crowpanel-579, reterminal-e1001]
     defaults:
       run:
         working-directory: firmware

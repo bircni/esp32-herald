@@ -16,6 +16,16 @@ controllers, a rotary switch and MENU/EXIT buttons, no touch. Used upright
 (272x792). Wiring in
 [`firmware/boards/crowpanel-579/src/board.rs`](../firmware/boards/crowpanel-579/src/board.rs).
 
+Seeed reTerminal E1001: ESP32-S3R8 (8 MB PSRAM), 32 MB flash, 800x480
+black-and-white 7.5" e-paper (GDEY075T7, UC8179 controller), three buttons,
+CH340 USB serial. Used in landscape. Wiring, and the parts not used yet
+(LED, buzzer, sensors, battery, SD card), in
+[`firmware/boards/reterminal-e1001/src/board.rs`](../firmware/boards/reterminal-e1001/src/board.rs).
+
+Both e-paper boards share `firmware/epaper` (`herald-epaper`): the board
+loop, buttons and the controller's SPI connection. Their crates only hold
+the controller driver (a `herald_epaper::Panel`) and the pins.
+
 ## Layout
 
 | Path | What it is |
@@ -117,7 +127,7 @@ the tag and the versions in `Cargo.toml` disagree.
 ```sh
 LIBRARY_PATH=/opt/homebrew/lib cargo test --workspace --release
 LIBRARY_PATH=/opt/homebrew/lib cargo clippy --workspace --all-targets
-cd firmware && . ~/export-esp.sh && make clippy-freenove-35 clippy-crowpanel-579
+cd firmware && . ~/export-esp.sh && make clippy-freenove-35 clippy-crowpanel-579 clippy-reterminal-e1001
 ```
 
 - Unit tests in `crates/ui` cover parsing, validation, the API, MQTT topics,
@@ -156,8 +166,9 @@ qemu-system-xtensa -nographic -machine esp32 \
 
 - **A profile, a layout, a presenter.** A board describes itself with a
   `ui::Profile` (size, colour, touch, buttons, backlight, ...). The size picks
-  a `ui::layout::Layout` (landscape 480x320, portrait 272x792, wide 792x272;
-  rotatable screens turn with the `orientation` setting), and the board
+  a `ui::layout::Layout` (landscape 480x320, portrait 272x792, wide for
+  landscape e-paper of 792x272 or 800x480; rotatable screens turn with the
+  `orientation` setting), and the board
   shows it with one of two `ui::present` presenters. Input of every kind
   becomes a `ui::Action`.
 - **No frame buffer on the TFT.** 480x320 at 16 bit is 307 KB, more than the

@@ -24,19 +24,21 @@ pub enum Layout {
     Landscape,
     /// 272x792 upright: one dashboard and custom screens as pages.
     Portrait,
-    /// 792x272: the dashboard in three columns, custom screens as pages.
-    Wide,
+    /// Landscape e-paper (792x272, 800x480): the dashboard in three
+    /// columns, custom screens as pages.
+    Wide(Size),
 }
 
 impl Layout {
-    /// The layout for a screen: tall ones get the portrait layout, low and
-    /// wide ones the wide layout, the rest the landscape one.
+    /// The layout for a screen: tall ones get the portrait layout, other
+    /// black-and-white screens drawn as whole frames (e-paper) the wide
+    /// layout, the rest the landscape one.
     #[must_use]
     pub const fn for_profile(screen: &Profile) -> Self {
         if screen.height > screen.width {
             Self::Portrait
-        } else if screen.height < 300 {
-            Self::Wide
+        } else if screen.frame && !screen.color {
+            Self::Wide(Size::new(screen.width as u32, screen.height as u32))
         } else {
             Self::Landscape
         }
@@ -51,7 +53,7 @@ impl Layout {
                 Point::zero(),
                 Size::new(portrait::W as u32, portrait::H as u32),
             ),
-            Self::Wide => Rectangle::new(Point::zero(), Size::new(wide::W as u32, wide::H as u32)),
+            Self::Wide(size) => Rectangle::new(Point::zero(), size),
         }
     }
 
@@ -65,7 +67,7 @@ impl Layout {
     pub(crate) fn pages(self, app: &App) -> (Vec<ViewId>, ViewId) {
         match self {
             Self::Landscape => (app.nav_order(), app.view),
-            Self::Portrait | Self::Wide => (paper::pages(app), paper::page(app)),
+            Self::Portrait | Self::Wide(_) => (paper::pages(app), paper::page(app)),
         }
     }
 
@@ -75,7 +77,7 @@ impl Layout {
     pub(crate) fn theme(self, app: &App) -> Theme {
         let mono = match self {
             Self::Landscape => !app.profile().color,
-            Self::Portrait | Self::Wide => true,
+            Self::Portrait | Self::Wide(_) => true,
         };
         if mono {
             Theme::mono(app.settings.theme == ThemeKind::Dark)
@@ -93,9 +95,9 @@ impl Layout {
                 crate::gfx::fill(c, self.area(), theme.bg);
                 portrait::paint(app, c, env, theme);
             }
-            Self::Wide => {
+            Self::Wide(size) => {
                 crate::gfx::fill(c, self.area(), theme.bg);
-                wide::paint(app, c, env, theme);
+                wide::paint(app, c, env, theme, size);
             }
         }
     }
@@ -105,7 +107,7 @@ impl Layout {
     pub(crate) fn regions(self, app: &App, showing: Showing, env: &Env) -> Option<Vec<Region>> {
         match self {
             Self::Landscape => Some(landscape::regions(app, showing, env)),
-            Self::Portrait | Self::Wide => None,
+            Self::Portrait | Self::Wide(_) => None,
         }
     }
 }

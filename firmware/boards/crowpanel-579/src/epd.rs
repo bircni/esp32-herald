@@ -5,17 +5,17 @@
 //! Sequence and parameters follow Elecrow's example code and the `ESPHome`
 //! driver for this panel.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use anyhow::{Result, bail};
-use esp_idf_svc::hal::{
-    delay::FreeRtos,
-    gpio::{Input, Output, PinDriver},
-    spi::{SpiDeviceDriver, SpiDriver},
-};
-use ui::present::{
-    Refresh,
-    panel::{SSD1683_CASCADE_ROW_BYTES as PANEL_ROW_BYTES, SSD1683_CASCADE_ROWS as PANEL_ROWS},
+use anyhow::Result;
+use esp_idf_svc::hal::delay::FreeRtos;
+use herald_epaper::{Bus, Panel};
+use ui::{
+    Profile,
+    present::{
+        Frame, Refresh,
+        panel::{self, SSD1683_CASCADE as GEOMETRY},
+    },
 };
 
 const SECOND: u8 = 0x80;
@@ -33,6 +33,8 @@ const UPDATE: u8 = 0x20;
 const WRITE_NEW: u8 = 0x24;
 const WRITE_OLD: u8 = 0x26;
 
+const PANEL_ROW_BYTES: usize = GEOMETRY.row_bytes();
+const PANEL_ROWS: usize = GEOMETRY.rows;
 /// Each controller takes 50 bytes of a row; they share the middle byte.
 const HALF: usize = PANEL_ROW_BYTES.div_ceil(2);
 const SECOND_START: usize = PANEL_ROW_BYTES / 2;
@@ -40,13 +42,8 @@ const SECOND_START: usize = PANEL_ROW_BYTES / 2;
 const LAST_X: u8 = (HALF - 1) as u8;
 const LAST_Y: u16 = PANEL_ROWS as u16 - 1;
 
-const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
-
 pub struct Epd<'d> {
-    spi: SpiDeviceDriver<'d, SpiDriver<'d>>,
-    dc: PinDriver<'d, Output>,
-    reset: PinDriver<'d, Output>,
-    busy: PinDriver<'d, Input>,
+    bus: Bus<'d>,
     /// What the panel shows, for the partial refresh to compare against.
     shown: Option<Vec<u8>>,
     /// One controller's half of the picture, reused.
@@ -54,17 +51,10 @@ pub struct Epd<'d> {
 }
 
 impl<'d> Epd<'d> {
-    pub fn new(
-        spi: SpiDeviceDriver<'d, SpiDriver<'d>>,
-        dc: PinDriver<'d, Output>,
-        reset: PinDriver<'d, Output>,
-        busy: PinDriver<'d, Input>,
-    ) -> Result<Self> {
+    /// `bus` with [`herald_epaper::Busy::High`].
+    pub fn new(bus: Bus<'d>) -> Result<Self> {
         let mut epd = Self {
-            spi,
-            dc,
-            reset,
-            busy,
+            bus,
             shown: None,
             half: vec![0; HALF * PANEL_ROWS],
         };
@@ -73,12 +63,7 @@ impl<'d> Epd<'d> {
     }
 
     fn init(&mut self) -> Result<()> {
-        self.reset.set_high()?;
-        FreeRtos::delay_ms(100);
-        self.reset.set_low()?;
-        FreeRtos::delay_ms(10);
-        self.reset.set_high()?;
-        FreeRtos::delay_ms(10);
+        self.bus.reset((100, 10, 10))?;
         self.command(SOFT_RESET, &[])?;
         FreeRtos::delay_ms(10);
         self.wait()?;
@@ -94,25 +79,11 @@ impl<'d> Epd<'d> {
     }
 
     fn command(&mut self, cmd: u8, data: &[u8]) -> Result<()> {
-        self.dc.set_low()?;
-        self.spi.write(&[cmd])?;
-        if !data.is_empty() {
-            self.dc.set_high()?;
-            self.spi.write(data)?;
-        }
-        Ok(())
+        self.bus.command(cmd, data)
     }
 
-    /// Waits while the panel is busy (busy pin high).
     fn wait(&self) -> Result<()> {
-        let start = Instant::now();
-        while self.busy.is_high() {
-            if start.elapsed() > BUSY_TIMEOUT {
-                bail!("e-paper stays busy");
-            }
-            FreeRtos::delay_ms(5);
-        }
-        Ok(())
+        self.bus.wait()
     }
 
     fn home_cursors(&mut self) -> Result<()> {
@@ -138,9 +109,9 @@ impl<'d> Epd<'d> {
         Ok(())
     }
 
-    /// Shows `frame`, laid out as [`ui::present::panel::ssd1683_cascade`] returns
-    /// it. Blocks until the panel is done (about 0.6 s partial, 3 s full).
-    pub fn show(&mut self, frame: &[u8], refresh: Refresh) -> Result<()> {
+    /// Shows `frame` in the panel's memory layout. Blocks until the panel
+    /// is done (about 0.6 s partial, 3 s full).
+    fn show_memory(&mut self, frame: &[u8], refresh: Refresh) -> Result<()> {
         let full = refresh == Refresh::Full || self.shown.is_none();
         self.wait()?;
         self.command(BORDER, &[if full { 0x05 } else { 0x80 }])?;
@@ -164,5 +135,14 @@ impl<'d> Epd<'d> {
         );
         self.shown = Some(frame.to_vec());
         result
+    }
+}
+
+impl Panel for Epd<'_> {
+    const PROFILE: Profile = Profile::CROWPANEL_579;
+
+    fn show(&mut self, frame: &Frame, upside_down: bool, refresh: Refresh) -> Result<()> {
+        let memory = panel::pack(frame, GEOMETRY, upside_down);
+        self.show_memory(&memory, refresh)
     }
 }

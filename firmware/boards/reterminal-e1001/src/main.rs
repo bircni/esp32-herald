@@ -1,0 +1,56 @@
+//! Herald on the Seeed reTerminal E1001, used in landscape: a 7.5"
+//! black-and-white e-paper and three buttons. The loop around them is
+//! [`herald_epaper::Paper`].
+
+mod board;
+mod epd;
+
+use anyhow::Result;
+use esp_idf_svc::hal::{
+    gpio::{AnyIOPin, PinDriver, Pull},
+    spi::{
+        Dma, SpiDeviceDriver, SpiDriver,
+        config::{Config as SpiConfig, DriverConfig},
+    },
+    units::Hertz,
+};
+use herald_epaper::{Bus, Busy, Buttons, Paper};
+use ui::Action;
+
+use crate::epd::Epd;
+
+/// Every pin the board uses, see `board.rs`.
+const PINS: [i32; 9] = [7, 9, 10, 11, 12, 13, 3, 4, 5];
+
+fn main() -> Result<()> {
+    let (p, start) = herald_esp::start(board::NAME)?;
+
+    let spi = SpiDriver::new(
+        p.spi2,
+        p.pins.gpio7,
+        p.pins.gpio9,
+        None::<AnyIOPin<'static>>,
+        &DriverConfig::new().dma(Dma::Auto(4096)),
+    )?;
+    let device = SpiDeviceDriver::new(
+        spi,
+        Some(p.pins.gpio10),
+        &SpiConfig::new().baudrate(Hertz(board::EPD_SPI_HZ)),
+    )?;
+    let epd = Epd::new(Bus::new(
+        device,
+        PinDriver::output(p.pins.gpio11)?,
+        PinDriver::output(p.pins.gpio12)?,
+        PinDriver::input(p.pins.gpio13, Pull::Floating)?,
+        Busy::Low,
+    ));
+    // The white buttons page, the green one goes home.
+    let buttons = Buttons::new([
+        (PinDriver::input(p.pins.gpio5, Pull::Up)?, Action::Previous),
+        (PinDriver::input(p.pins.gpio4, Pull::Up)?, Action::Next),
+        (PinDriver::input(p.pins.gpio3, Pull::Up)?, Action::Home),
+    ]);
+    herald_epaper::keep_pins_in_sleep(&PINS)?;
+
+    herald_esp::run(Paper::new(epd, buttons), p.modem, start)
+}

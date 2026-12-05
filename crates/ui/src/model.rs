@@ -186,6 +186,23 @@ pub struct Settings {
     pub mqtt_prefix: String,
 }
 
+impl Settings {
+    /// The defaults for a board: black on white on black-and-white screens
+    /// (e-paper), dark on colour ones.
+    #[must_use]
+    pub fn for_profile(profile: &crate::Profile) -> Self {
+        let theme = if profile.color {
+            ThemeKind::Dark
+        } else {
+            ThemeKind::Light
+        };
+        Self {
+            theme,
+            ..Self::default()
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -646,6 +663,10 @@ mod tests {
     #[test]
     fn default_settings_are_valid() {
         assert_eq!(Settings::default().validate(), Ok(()));
+        let paper = Settings::for_profile(&crate::Profile::RETERMINAL_E1001);
+        assert_eq!(paper.theme, ThemeKind::Light, "e-paper is black on white");
+        let tft = Settings::for_profile(&crate::Profile::FREENOVE_35);
+        assert_eq!(tft.theme, ThemeKind::Dark);
     }
 
     #[test]

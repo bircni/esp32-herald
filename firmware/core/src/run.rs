@@ -109,7 +109,9 @@ where
         nvs,
         storage,
     } = start;
-    let settings = storage.settings().unwrap_or_default();
+    let settings = storage
+        .settings()
+        .unwrap_or_else(|| ui::Settings::for_profile(&B::PROFILE));
     let mut timezone = settings.timezone.clone();
     shared::set_timezone(&timezone);
     // Ignored by the app on boards without touch.

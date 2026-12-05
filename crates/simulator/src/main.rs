@@ -232,7 +232,7 @@ fn main() {
         .as_deref()
         .and_then(|dir| load(dir, SETTINGS_FILE))
         .filter(|s: &Settings| s.validate().is_ok())
-        .unwrap_or_default();
+        .unwrap_or_else(|| Settings::for_profile(&args.board));
     // The mouse already reports screen coordinates.
     let board = args.board;
     let calibration = (!args.calibrate).then(|| Calibration::identity(board.width, board.height));
@@ -876,6 +876,51 @@ fn epaper_screenshots(dir: &Path, env: &mut Env) -> Result<usize, String> {
     Ok(count)
 }
 
+/// The large e-paper board (800x480): the wide layout at another size.
+fn large_epaper_screenshots(dir: &Path, env: &mut Env) -> Result<usize, String> {
+    let settings = Settings {
+        theme: ui::model::ThemeKind::Light,
+        ..Settings::default()
+    };
+    let app = &mut App::new(Profile::RETERMINAL_E1001, settings, None);
+    let size = app.layout().area().size;
+    let mut display = SimulatorDisplay::<Rgb565>::new(size);
+    let mut present = FramePresenter::new(size.height as usize);
+    let mut count = 0;
+    let mut shot = |app: &App, env: &Env, name: &str| -> Result<(), String> {
+        show_frame(&mut display, &present.render(app, env));
+        count += 1;
+        let file = dir.join(format!("epaper-large-{count:02}-{name}.png"));
+        display
+            .to_rgb_output_image(&output_settings())
+            .save_png(&file)
+            .map_err(|e| format!("{}: {e}", file.display()))
+    };
+    env.net = connected_net();
+    run(app, env, 60, None);
+    demo(app, env)?;
+    post(app, env, "/api/view", r#"{"view":"home"}"#)?;
+    shot(app, env, "dashboard")?;
+    for i in 0..10 {
+        request(
+            app,
+            env,
+            "PUT",
+            &format!("/api/items/extra{i}"),
+            r#"{"text":"Another notification","color":"grey"}"#,
+        )?;
+    }
+    shot(app, env, "overflow")?;
+    for (name, _) in DEMO_SCREENS {
+        post(app, env, "/api/view", &format!(r#"{{"view":"{name}"}}"#))?;
+        shot(app, env, &format!("screen-{name}"))?;
+    }
+    env.net = setup_net();
+    run(app, env, 60, None);
+    shot(app, env, "setup")?;
+    Ok(count)
+}
+
 /// Lets animations settle, with an optional finger on the screen.
 fn run(app: &mut App, env: &mut Env, ms: u64, touch: Option<(i32, i32)>) {
     for _ in 0..ms / 30 {
@@ -1028,6 +1073,7 @@ fn screenshots(dir: &Path) -> Result<(), String> {
     shot(&mut app, &env, "wifi-setup")?;
 
     count += epaper_screenshots(dir, &mut env)?;
+    count += large_epaper_screenshots(dir, &mut env)?;
 
     println!("{count} screenshots written to {}", dir.display());
     Ok(())
