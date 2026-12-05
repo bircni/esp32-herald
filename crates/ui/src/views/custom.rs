@@ -782,9 +782,34 @@ const fn line_height(font: Font) -> i32 {
     }
 }
 
+/// A time or time range at the start of `s` (`15:00` or `15:00-16:30`),
+/// and the rest.
+fn leading_time(s: &str) -> (Option<&str>, &str) {
+    let is_time = |t: &str| {
+        let (h, m) = t.split_once(':').unwrap_or(("", ""));
+        (1..=2).contains(&h.len())
+            && m.len() == 2
+            && h.bytes().chain(m.bytes()).all(|b| b.is_ascii_digit())
+    };
+    let Some((head, rest)) = s.split_once(char::is_whitespace) else {
+        return (None, s);
+    };
+    let range = head.split_once(['-', '–']);
+    let ok = match range {
+        Some((from, to)) => is_time(from) && is_time(to),
+        None => is_time(head),
+    };
+    if ok && !rest.trim().is_empty() {
+        (Some(head), rest.trim_start())
+    } else {
+        (None, s)
+    }
+}
+
 /// Word-wrapped and centred between `top` and `bottom`, in the largest
 /// of `fonts` in which all of it fits (else the smallest, cut off). Line
-/// breaks start a new paragraph, set apart by a hairline.
+/// breaks start a new paragraph, set apart by a hairline; a paragraph
+/// that starts with a time shows the time small above it, like an agenda.
 fn paragraph(
     c: &mut Canvas<'_>,
     cell: &Cell<'_>,
@@ -793,6 +818,8 @@ fn paragraph(
     fonts: &[Font],
     color: Rgb565,
 ) {
+    // One drawn line: its paragraph, whether it is a time, its text.
+    type Line = (usize, bool, String);
     let smallest = fonts.last().copied().unwrap_or(Font::Body);
     let parts: Vec<String> = text
         .lines()
@@ -800,49 +827,61 @@ fn paragraph(
         .filter(|l| !l.is_empty())
         .collect();
     let max_w = cell.w() - 28;
-    // Each line with the paragraph it belongs to.
-    let lines_in = |font: Font| -> Vec<(usize, String)> {
-        parts
-            .iter()
-            .enumerate()
-            .flat_map(|(i, p)| {
-                gfx::wrap(font, p, max_w, usize::MAX)
-                    .into_iter()
-                    .map(move |l| (i, l))
-            })
-            .collect()
+    let time_font = Font::Body;
+    let lines_in = |font: Font| -> Vec<Line> {
+        let mut out = Vec::new();
+        for (i, part) in parts.iter().enumerate() {
+            let (time, rest) = leading_time(part);
+            if let Some(time) = time {
+                out.push((i, true, time.to_owned()));
+            }
+            for l in gfx::wrap(font, rest, max_w, usize::MAX) {
+                out.push((i, false, l));
+            }
+        }
+        out
     };
-    let height = |font: Font, lines: &[(usize, String)]| {
+    let height = |font: Font, lines: &[Line]| {
         let gap = line_height(font) / 2;
-        lines.len() as i32 * line_height(font) + gap * (parts.len() as i32 - 1).max(0)
+        let paragraphs = lines.last().map_or(0, |l| l.0 as i32 + 1);
+        lines
+            .iter()
+            .map(|l| line_height(if l.1 { time_font } else { font }))
+            .sum::<i32>()
+            + gap * (paragraphs - 1).max(0)
     };
     let font = fonts
         .iter()
         .copied()
         .find(|f| height(*f, &lines_in(*f)) <= bottom - top)
         .unwrap_or(smallest);
-    let line_h = line_height(font);
-    let gap = line_h / 2;
+    let gap = line_height(font) / 2;
     let mut lines = lines_in(font);
     while lines.len() > 1 && height(font, &lines) > bottom - top {
         lines.pop();
     }
     let mut y = i32::midpoint(top, bottom) - height(font, &lines) / 2;
     let mut last = None;
-    for (part, line) in &lines {
+    for (part, is_time, line) in &lines {
         if last.is_some_and(|p| p != *part) {
             let rule = y + gap / 2;
             gfx::fill(
                 c,
-                gfx::rect(cell.x() + 14, rule, (max_w) as u32, 1),
+                gfx::rect(cell.x() + 14, rule, max_w as u32, 1),
                 cell.muted(),
             );
             y += gap;
         }
         last = Some(*part);
-        let at = Point::new(cell.x() + 14, y + line_h / 2);
-        gfx::text(c, font, line, at, Align::Left, color);
-        y += line_h;
+        let (f, col) = if *is_time {
+            (time_font, cell.muted())
+        } else {
+            (font, color)
+        };
+        let h = line_height(f);
+        let at = Point::new(cell.x() + 14, y + h / 2);
+        gfx::text(c, f, line, at, Align::Left, col);
+        y += h;
     }
 }
 
@@ -917,6 +956,18 @@ mod tests {
                 assert_tiles(&cs, &format!("{n} by count"));
             }
         }
+    }
+
+    #[test]
+    fn times_at_the_start_are_found() {
+        assert_eq!(
+            leading_time("15:00-16:30 Weihnachtsmarkt"),
+            (Some("15:00-16:30"), "Weihnachtsmarkt")
+        );
+        assert_eq!(leading_time("9:30 Arzt"), (Some("9:30"), "Arzt"));
+        assert_eq!(leading_time("Felber Anton (4)"), (None, "Felber Anton (4)"));
+        assert_eq!(leading_time("15:00"), (None, "15:00"), "nothing after it");
+        assert_eq!(leading_time("1500 x"), (None, "1500 x"));
     }
 
     #[test]
