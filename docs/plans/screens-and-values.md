@@ -1,6 +1,6 @@
 # Plan: screens on the device, values from MQTT, editable built-ins
 
-**Status: in progress** (see Steps).
+**Status: done** (see Steps).
 
 Goal: every page the device shows, the built-in ones included, is a
 screen you can edit in the web app. Screens are saved on the device and
@@ -206,9 +206,9 @@ the reTerminal and in the simulator. Commit per step.
    edited is still drawn by its own code, so nothing looks different
    until it is edited, and the hand-made views stay. On e-paper an
    edited forecast or calendar becomes a page of its own.
-6. **Designer.** The new editor described above, with the per-board
+6. **Designer.** (done) The new editor described above, with the per-board
    preview, sample values and the icon picker.
-6b. **Own icons.** Upload and store icons on the device.
+6b. **Own icons.** (done) Upload and store icons on the device.
 7. **Docs.** (done) `docs/mqtt-and-http.md`, the guide, README.
 
 ## Open questions
