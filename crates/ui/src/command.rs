@@ -71,6 +71,8 @@ pub enum Command {
         save: bool,
     },
     GetValues,
+    /// The built-in pages as screens for this layout, to start editing.
+    GetDefaults,
     /// A message on a topic that values are bound to.
     Bound {
         topic: String,
@@ -104,6 +106,7 @@ impl Command {
                 | Self::GetItems
                 | Self::GetScreens
                 | Self::GetValues
+                | Self::GetDefaults
                 | Self::GetLog
         )
     }
@@ -255,6 +258,7 @@ pub fn execute(app: &mut App, env: &Env, command: Command) -> Result<Reply, Reje
         Command::GetItems => return Ok(Reply::Json(items_json(app, env))),
         Command::GetScreens => return Ok(Reply::Json(screens_json(app))),
         Command::GetValues => return Ok(Reply::Json(values_json(app))),
+        Command::GetDefaults => return Ok(Reply::Json(defaults_json(app))),
         Command::Bound { topic, payload } => {
             app.apply_bound(&topic, &payload)
                 .map_err(|e| reject(400, e))?;
@@ -314,23 +318,7 @@ pub fn execute(app: &mut App, env: &Env, command: Command) -> Result<Reply, Reje
         Command::PutScreen { name, screen, save } => {
             return put_screen(app, env, &name, screen, save).map(Reply::Json);
         }
-        // Idempotent: clearing a screen on the broker echoes back here.
-        // An MQTT message never removes a saved screen: clearing the
-        // retained message after a takeover arrives here too.
-        Command::DeleteScreen { name, save } => {
-            let entry = app.screens().named(&name).map(|e| e.saved);
-            match entry {
-                Some(true) if !save => {}
-                Some(saved) => {
-                    app.remove_screen(&name);
-                    if save && !saved {
-                        app.push_effect(Effect::ClearPushedScreen { name });
-                    }
-                }
-                None => {}
-            }
-            ok()
-        }
+        Command::DeleteScreen { name, save } => delete_screen(app, name, save),
         Command::Restart => {
             app.push_effect(Effect::Restart);
             ok()
@@ -339,6 +327,28 @@ pub fn execute(app: &mut App, env: &Env, command: Command) -> Result<Reply, Reje
         Command::Nothing => ok(),
     };
     Ok(Reply::Json(json!({ "ok": done })))
+}
+
+/// Removes a screen. Idempotent: clearing a screen on the broker echoes
+/// back here. An MQTT message never removes a saved screen: clearing the
+/// retained message after a takeover arrives here too. Deleting an edited
+/// built-in page brings back the page as made.
+fn delete_screen(app: &mut App, name: String, save: bool) -> Value {
+    if save && app.is_edited(&name) {
+        app.remove_screen(&name);
+        return ok();
+    }
+    match app.screens().named(&name).map(|e| e.saved) {
+        Some(true) if !save => {}
+        Some(saved) => {
+            app.remove_screen(&name);
+            if save && !saved {
+                app.push_effect(Effect::ClearPushedScreen { name });
+            }
+        }
+        None => {}
+    }
+    ok()
 }
 
 fn put_screen(
@@ -487,6 +497,22 @@ pub fn screens_json(app: &App) -> Value {
         .into_iter()
         .filter_map(|slot| screens.get(slot))
         .map(|e| (e.name.clone(), e.template.clone()))
+        .chain(app.overrides().map(|(n, t)| (n.clone(), t.clone())))
+        .collect::<Map<String, Value>>()
+        .into()
+}
+
+/// Each editable built-in page: its default as a screen for the current
+/// layout, and whether it was edited.
+#[must_use]
+pub fn defaults_json(app: &App) -> Value {
+    crate::defaults::EDITABLE
+        .iter()
+        .filter_map(|name| {
+            let template = crate::defaults::template(name, app.layout())?;
+            let info = json!({ "default": template, "edited": app.is_edited(name) });
+            Some(((*name).to_owned(), info))
+        })
         .collect::<Map<String, Value>>()
         .into()
 }

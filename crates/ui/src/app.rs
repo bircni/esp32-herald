@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use crate::{
     action::Action,
+    defaults,
     feed::{Feed, Item},
     info,
     layout::Layout,
@@ -58,6 +59,9 @@ pub struct App {
     pub(crate) screens: Screens,
     /// Readings that fill the screens' placeholders.
     values: Values,
+    /// Built-in pages edited in the web app, by name (see
+    /// [`crate::defaults::EDITABLE`]); the others are drawn as made.
+    overrides: std::collections::BTreeMap<String, Entry>,
     /// The info page, and the language it was made in.
     info: Option<Entry>,
     info_lang: crate::i18n::Language,
@@ -105,6 +109,7 @@ impl App {
             weather_ms: 0,
             screens: Screens::default(),
             values: Values::default(),
+            overrides: std::collections::BTreeMap::new(),
             info: Entry::new("info", info::template(info_lang), &Values::default()).ok(),
             info_lang,
             system_at_ms: None,
@@ -232,13 +237,16 @@ impl App {
             .collect()
     }
 
-    /// The screen a view shows, for custom screens and the info page.
+    /// The screen a view shows: custom screens, the info page and edited
+    /// built-in pages; `None` for a built-in page drawn as made.
     #[must_use]
     pub fn entry(&self, view: ViewId) -> Option<&Entry> {
         match view {
             ViewId::Screen(slot) => self.screens.get(slot),
             ViewId::Info => self.info.as_ref(),
-            ViewId::Home | ViewId::Forecast | ViewId::Calendar => None,
+            ViewId::Home | ViewId::Forecast | ViewId::Calendar => {
+                self.overrides.get(view.built_in_name()?)
+            }
         }
     }
 
@@ -318,7 +326,7 @@ impl App {
                     .to_owned(),
             );
         }
-        let mut saved = self.screens.saved();
+        let mut saved = self.saved_map();
         saved.insert(name.to_owned(), template.clone());
         let bytes = Value::Object(saved).to_string().len();
         if bytes > SAVED_SCREENS_MAX {
@@ -327,6 +335,13 @@ impl App {
                 bytes as f32 / 1024.0,
                 SAVED_SCREENS_MAX / 1024
             ));
+        }
+        if defaults::EDITABLE.contains(&name) {
+            let mut entry = Entry::new(name, template, &self.values)?;
+            entry.saved = true;
+            self.overrides.insert(name.to_owned(), entry);
+            self.push_effect(Effect::SaveScreens);
+            return Ok(bytes);
         }
         let pushed = self.screens.named(name).is_some_and(|e| !e.saved);
         self.screens
@@ -366,18 +381,47 @@ impl App {
         saved
             .into_iter()
             .filter_map(|(name, template)| {
-                self.screens
-                    .put(&name, template, &self.values, 0, true)
+                let restored = if defaults::EDITABLE.contains(&name.as_str()) {
+                    Entry::new(&name, template, &self.values).map(|mut entry| {
+                        entry.saved = true;
+                        self.overrides.insert(name.clone(), entry);
+                    })
+                } else {
+                    self.screens
+                        .put(&name, template, &self.values, 0, true)
+                        .map(|_| ())
+                };
+                restored
                     .err()
                     .map(|e| format!("saved screen {name:?} dropped: {e}"))
             })
             .collect()
     }
 
+    /// The saved screens and edited built-in pages, by name.
+    fn saved_map(&self) -> serde_json::Map<String, Value> {
+        let mut saved = self.screens.saved();
+        for (name, entry) in &self.overrides {
+            saved.insert(name.clone(), entry.template.clone());
+        }
+        saved
+    }
+
     /// The saved screens, as the platform stores them.
     #[must_use]
     pub fn saved_screens_json(&self) -> String {
-        Value::Object(self.screens.saved()).to_string()
+        Value::Object(self.saved_map()).to_string()
+    }
+
+    /// Whether the built-in page `name` was edited.
+    #[must_use]
+    pub fn is_edited(&self, name: &str) -> bool {
+        self.overrides.contains_key(name)
+    }
+
+    /// The edited built-in pages' templates, by name.
+    pub fn overrides(&self) -> impl Iterator<Item = (&String, &Value)> {
+        self.overrides.iter().map(|(name, e)| (name, &e.template))
     }
 
     #[must_use]
@@ -441,7 +485,11 @@ impl App {
             .info
             .as_mut()
             .is_some_and(|i| i.refill(key, &self.values));
-        Ok(info || self.screens.rev() != rev)
+        let mut edited = false;
+        for entry in self.overrides.values_mut() {
+            edited |= entry.refill(key, &self.values);
+        }
+        Ok(info || edited || self.screens.rev() != rev)
     }
 
     /// Brings the system values (`sys.*`) and the info page up to date,
@@ -474,6 +522,10 @@ impl App {
 
     /// Removes a screen; a saved one is also removed from the device.
     pub fn remove_screen(&mut self, name: &str) -> bool {
+        if self.overrides.remove(name).is_some() {
+            self.push_effect(Effect::SaveScreens);
+            return true;
+        }
         let saved = self.screens.named(name).is_some_and(|e| e.saved);
         let removed = self.screens.remove(name);
         if saved {

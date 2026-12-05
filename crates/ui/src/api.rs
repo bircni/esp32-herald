@@ -185,6 +185,7 @@ impl Transport for Http {
             ("DELETE", "/api/items") => Ok(Command::ClearItems),
             ("GET", "/api/screens") => Ok(Command::GetScreens),
             ("GET", "/api/values") => Ok(Command::GetValues),
+            ("GET", "/api/defaults") => Ok(Command::GetDefaults),
             ("GET", "/api/log") => Ok(Command::GetLog),
             ("POST", "/api/restart") => Ok(Command::Restart),
             ("POST", OTA_PATH) => Err(reject(
@@ -234,7 +235,7 @@ impl Transport for Http {
                 _,
                 "/api/settings" | "/api/items" | "/api/view" | "/api/wifi" | "/api/state"
                 | "/api/tap" | "/api/swipe" | "/api/weather" | "/api/screens" | "/api/values"
-                | "/api/log" | "/api/restart" | "/api/display" | OTA_PATH,
+                | "/api/defaults" | "/api/log" | "/api/restart" | "/api/display" | OTA_PATH,
             ) => Err(reject(405, "method not allowed")),
             _ => Err(reject(404, "not found")),
         }
@@ -564,6 +565,51 @@ mod tests {
             .map(|i| call(&mut a, 0, "PUT", &format!("/api/screens/s{i}"), &huge).0)
             .collect();
         assert!(big.contains(&400), "the budget runs out: {big:?}");
+    }
+
+    #[test]
+    fn built_in_pages_can_be_edited_and_reset() {
+        use crate::{Profile, Settings, ViewId};
+        let mut a = App::new(Profile::RETERMINAL_E1001, Settings::default(), None);
+        let (_, defaults) = call(&mut a, 0, "GET", "/api/defaults", "");
+        assert_eq!(defaults["home"]["edited"], false);
+        assert_eq!(
+            defaults["home"]["default"]["grid"]["cols"], 3,
+            "the wide dashboard"
+        );
+        let pages = |a: &App| crate::layout::paper::pages(a).len();
+        assert_eq!(pages(&a), 2, "dashboard and info");
+
+        let forecast = defaults["forecast"]["default"].to_string();
+        assert_eq!(
+            call(&mut a, 0, "PUT", "/api/screens/forecast", &forecast).0,
+            200
+        );
+        assert!(a.entry(ViewId::Forecast).is_some());
+        assert_eq!(pages(&a), 3, "an edited forecast is a page of its own");
+        let (_, screens) = call(&mut a, 0, "GET", "/api/screens", "");
+        assert!(screens["forecast"]["widgets"].is_array());
+
+        let mut restarted = App::new(Profile::RETERMINAL_E1001, Settings::default(), None);
+        assert!(
+            restarted
+                .restore_screens(&a.saved_screens_json())
+                .is_empty()
+        );
+        assert!(
+            restarted.entry(ViewId::Forecast).is_some(),
+            "kept on the device"
+        );
+
+        assert_eq!(
+            call(&mut a, 0, "DELETE", "/api/screens/forecast", "").0,
+            200
+        );
+        assert!(
+            a.entry(ViewId::Forecast).is_none(),
+            "reset to the built-in page"
+        );
+        assert_eq!(pages(&a), 2);
     }
 
     #[test]

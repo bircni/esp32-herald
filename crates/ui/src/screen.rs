@@ -26,7 +26,7 @@ pub const MAX_SCREENS: usize = 8;
 /// Widgets on one screen.
 pub const MAX_WIDGETS: usize = 12;
 /// Most columns and rows of a grid.
-pub const GRID_MAX: u8 = 4;
+pub const GRID_MAX: u8 = 8;
 /// Rows of a list, tiles of a grid.
 pub const MAX_ROWS: usize = 6;
 /// Values of a chart.
@@ -1015,8 +1015,8 @@ mod tests {
 
         for (bad, needle) in [
             (
-                json!({"grid": {"cols": 5, "rows": 1}, "widgets": [{"type": "clock"}]}),
-                "1 to 4",
+                json!({"grid": {"cols": 9, "rows": 1}, "widgets": [{"type": "clock"}]}),
+                "1 to 8",
             ),
             (
                 json!({"grid": {"cols": 2, "rows": 1}, "widgets": [{"type": "clock", "span": [3, 1]}]}),

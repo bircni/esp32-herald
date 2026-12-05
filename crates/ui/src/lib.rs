@@ -8,6 +8,7 @@ pub mod app;
 pub mod color;
 pub mod command;
 pub mod de;
+pub mod defaults;
 pub mod dns;
 pub mod feed;
 pub mod gesture;

@@ -199,9 +199,13 @@ the reTerminal and in the simulator. Commit per step.
 4. **Grid and data widgets.** (done) Grid with spans, frameless widgets,
    `date`, `hours`, `days`, `feed`, `month`, `sun`; 12 widgets; icon and
    colour rules that follow a value.
-5. **Built-ins as default screens.** Defaults per layout that look like
-   today's views (checked against the current screenshots), overrides,
-   reset; remove the fixed home, forecast and calendar code.
+5. **Built-ins as default screens.** (done) Each layout has a default
+   screen for home, forecast and calendar (`GET /api/defaults`); saving
+   a screen under one of those names replaces the page, deleting it
+   brings the page back. Changed from the first plan: a page nobody
+   edited is still drawn by its own code, so nothing looks different
+   until it is edited, and the hand-made views stay. On e-paper an
+   edited forecast or calendar becomes a page of its own.
 6. **Designer.** The new editor described above, with the per-board
    preview, sample values and the icon picker.
 6b. **Own icons.** Upload and store icons on the device.

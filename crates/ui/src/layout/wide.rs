@@ -72,20 +72,23 @@ pub(crate) fn paint(app: &App, c: &mut Canvas<'_>, env: &Env, t: &Theme, size: S
         paint_setup(c, env, app.lang(), t, &g);
         return;
     }
-    match paper::page(app) {
-        page @ (ViewId::Screen(_) | ViewId::Info) => {
-            if let Some(entry) = app.entry(page) {
-                let area = custom::Area {
-                    width: g.w,
-                    bottom: g.dots_y() - 10,
-                    portrait: false,
-                    outlined: true,
-                };
-                custom::paint_entry(app, entry, c, env, t, area);
-            }
+    let page = paper::page(app);
+    match (page, app.entry(page)) {
+        // Custom screens, the info page and edited built-in pages.
+        (_, Some(entry)) => {
+            let area = custom::Area {
+                width: g.w,
+                bottom: g.dots_y() - 10,
+                portrait: false,
+                outlined: true,
+            };
+            custom::paint_entry(app, entry, c, env, t, area);
             paper::paint_dots(app, c, t, (g.w / 2, g.dots_y()));
         }
-        ViewId::Home | ViewId::Forecast | ViewId::Calendar => {
+        (ViewId::Screen(_) | ViewId::Info, None) => {
+            paper::paint_dots(app, c, t, (g.w / 2, g.dots_y()));
+        }
+        (ViewId::Home | ViewId::Forecast | ViewId::Calendar, None) => {
             paint_dashboard(app, c, env, t, &g);
             let mid = g.middle.x + g.middle.w / 2;
             paper::paint_dots(app, c, t, (mid, g.dots_y()));

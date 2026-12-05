@@ -33,19 +33,22 @@ pub(crate) fn paint(app: &App, c: &mut Canvas<'_>, env: &Env, t: &Theme) {
         paint_setup(c, env, app.lang(), t);
         return;
     }
-    match page(app) {
-        page @ (ViewId::Screen(_) | ViewId::Info) => {
-            if let Some(entry) = app.entry(page) {
-                let area = custom::Area {
-                    width: W,
-                    bottom: DOTS_Y - 12,
-                    portrait: true,
-                    outlined: true,
-                };
-                custom::paint_entry(app, entry, c, env, t, area);
-            }
+    let page = page(app);
+    match (page, app.entry(page)) {
+        // Custom screens, the info page and edited built-in pages.
+        (_, Some(entry)) => {
+            let area = custom::Area {
+                width: W,
+                bottom: DOTS_Y - 12,
+                portrait: true,
+                outlined: true,
+            };
+            custom::paint_entry(app, entry, c, env, t, area);
         }
-        ViewId::Home | ViewId::Forecast | ViewId::Calendar => paint_dashboard(app, c, env, t),
+        (ViewId::Screen(_) | ViewId::Info, None) => {}
+        (ViewId::Home | ViewId::Forecast | ViewId::Calendar, None) => {
+            paint_dashboard(app, c, env, t);
+        }
     }
     paper::paint_dots(app, c, t, (W / 2, DOTS_Y));
 }
