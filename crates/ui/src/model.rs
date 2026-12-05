@@ -14,6 +14,9 @@ pub enum ViewId {
     Forecast,
     Calendar,
     Screen(u8),
+    /// The device's own state: address, MQTT, battery, settings. Reached
+    /// by stepping through the pages or the web app, never by rotation.
+    Info,
 }
 
 impl ViewId {
@@ -27,6 +30,7 @@ impl ViewId {
             Self::Home => Some("home"),
             Self::Forecast => Some("forecast"),
             Self::Calendar => Some("calendar"),
+            Self::Info => Some("info"),
             Self::Screen(_) => None,
         }
     }
@@ -35,6 +39,7 @@ impl ViewId {
     pub fn built_in(name: &str) -> Option<Self> {
         Self::BUILT_IN
             .into_iter()
+            .chain([Self::Info])
             .find(|v| v.built_in_name() == Some(name))
     }
 }
@@ -166,6 +171,9 @@ pub struct Settings {
     /// screen names, or `screens` for all custom screens. Names of screens
     /// that do not exist (yet) are skipped.
     pub rotate_views: Vec<String>,
+    /// Built-in pages switched off (`home`, `forecast`, `calendar`): not
+    /// shown, not paged to, not rotated.
+    pub hidden: Vec<String>,
     /// Local time window (`HH:MM`) in which rotation runs. Equal values
     /// mean all day; `from` after `until` wraps past midnight.
     pub rotate_from: String,
@@ -184,6 +192,25 @@ pub struct Settings {
     pub mqtt_password: String,
     /// Topic prefix, e.g. `herald` for `herald/data/item/<id>`.
     pub mqtt_prefix: String,
+    /// Values fed from other MQTT topics, by key.
+    pub bindings: std::collections::BTreeMap<String, crate::values::Binding>,
+}
+
+impl Settings {
+    /// The defaults for a board: black on white on black-and-white screens
+    /// (e-paper), dark on colour ones.
+    #[must_use]
+    pub fn for_profile(profile: &crate::Profile) -> Self {
+        let theme = if profile.color {
+            ThemeKind::Dark
+        } else {
+            ThemeKind::Light
+        };
+        Self {
+            theme,
+            ..Self::default()
+        }
+    }
 }
 
 impl Default for Settings {
@@ -202,6 +229,7 @@ impl Default for Settings {
             hostname: "herald".into(),
             rotate: false,
             rotate_secs: 20,
+            hidden: Vec::new(),
             rotate_views: ["home", "forecast", "calendar", ALL_SCREENS]
                 .map(str::to_owned)
                 .to_vec(),
@@ -216,6 +244,7 @@ impl Default for Settings {
             mqtt_user: String::new(),
             mqtt_password: String::new(),
             mqtt_prefix: "herald".into(),
+            bindings: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -302,6 +331,24 @@ impl Settings {
                 .all(|c| c.is_ascii_alphanumeric() || "-_/".contains(c));
         if !prefix_ok {
             return Err("mqtt_prefix must be 1..=32 of a-z, A-Z, 0-9, '-', '_', '/'".into());
+        }
+        if let Some(name) = self
+            .hidden
+            .iter()
+            .find(|n| !crate::defaults::EDITABLE.contains(&n.as_str()))
+        {
+            return Err(format!(
+                "hidden takes home, forecast or calendar, not {name:?}"
+            ));
+        }
+        if self.bindings.len() > crate::values::MAX_BINDINGS {
+            return Err(format!("at most {} bindings", crate::values::MAX_BINDINGS));
+        }
+        for (key, binding) in &self.bindings {
+            if !crate::values::valid_key(key) || key.starts_with(crate::info::PREFIX) {
+                return Err(format!("binding key {key:?} is not a value key"));
+            }
+            binding.validate()?;
         }
         Ok(())
     }
@@ -597,6 +644,108 @@ pub struct Env {
     pub heap_free: Option<u32>,
     /// The firmware slot running now, e.g. `ota_0`; `None` without OTA.
     pub firmware_slot: Option<String>,
+    /// `None` on boards without a battery.
+    pub battery: Option<Battery>,
+}
+
+/// Turns raw battery readings into a steady charge.
+///
+/// One reading varies by tens of millivolts (ADC noise, load from `WiFi`
+/// and the display), which near full is several percent; readings are
+/// averaged over about a minute and the percentage only moves when the
+/// average has really moved.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BatteryFilter {
+    average_mv: Option<f32>,
+    shown: Option<u8>,
+}
+
+impl BatteryFilter {
+    /// Weight of a new reading; with one every 10 s, about a minute.
+    const WEIGHT: f32 = 0.15;
+
+    /// Takes one reading and returns the charge to show.
+    pub fn push(&mut self, millivolts: u16) -> Battery {
+        let mv = f32::from(millivolts);
+        let average = self
+            .average_mv
+            .map_or(mv, |avg| avg + (mv - avg) * Self::WEIGHT);
+        self.average_mv = Some(average);
+        let now = Battery::from_millivolts(average.round() as u16);
+        // Half a percent beyond the shown value before it moves.
+        let precise = Battery::percent_at(average);
+        let shown = match self.shown {
+            Some(shown) if (precise - f32::from(shown)).abs() < 1.5 => shown,
+            _ => now.percent,
+        };
+        self.shown = Some(shown);
+        Battery {
+            millivolts: average.round() as u16,
+            percent: shown,
+        }
+    }
+}
+
+/// A battery's charge, read by the board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Battery {
+    pub millivolts: u16,
+    pub percent: u8,
+}
+
+impl Battery {
+    /// Resting voltage of a lithium cell against its charge, from full to
+    /// empty; the charge in between is interpolated.
+    const CURVE: [(u16, u8); 11] = [
+        (4200, 100),
+        (4100, 90),
+        (4000, 80),
+        (3920, 70),
+        (3870, 60),
+        (3830, 50),
+        (3790, 40),
+        (3760, 30),
+        (3730, 20),
+        (3680, 10),
+        (3300, 0),
+    ];
+
+    /// The charge at `millivolts`, unrounded.
+    fn percent_at(millivolts: f32) -> f32 {
+        Self::CURVE
+            .windows(2)
+            .find(|pair| millivolts >= f32::from(pair[1].0))
+            .map_or(0.0, |pair| {
+                let ((hi_mv, hi_pct), (lo_mv, lo_pct)) = (pair[0], pair[1]);
+                if millivolts >= f32::from(hi_mv) {
+                    return f32::from(hi_pct);
+                }
+                let frac = (millivolts - f32::from(lo_mv)) / f32::from(hi_mv - lo_mv);
+                f32::from(lo_pct) + frac * f32::from(hi_pct - lo_pct)
+            })
+    }
+
+    /// The charge of a single lithium cell at `millivolts`.
+    #[must_use]
+    pub fn from_millivolts(millivolts: u16) -> Self {
+        let percent = Self::CURVE
+            .windows(2)
+            .find(|pair| millivolts >= pair[1].0)
+            .map_or(0, |pair| {
+                let ((hi_mv, hi_pct), (lo_mv, lo_pct)) = (pair[0], pair[1]);
+                if millivolts >= hi_mv {
+                    return hi_pct;
+                }
+                let span = u32::from(hi_mv - lo_mv);
+                let above = u32::from(millivolts - lo_mv);
+                let pct = u32::from(lo_pct) + above * u32::from(hi_pct - lo_pct) / span;
+                pct as u8
+            });
+        Self {
+            millivolts,
+            percent,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -618,12 +767,14 @@ pub enum Effect {
         ssid: String,
         password: String,
     },
-    /// Publish a custom screen retained on `<prefix>/data/screen/<name>`, so the
-    /// broker keeps it; `None` clears it. Only for screens that came in
-    /// over HTTP: those from MQTT are already on the broker.
-    PublishScreen {
+    /// Store [`crate::App::saved_screens_json`] on the device.
+    SaveScreens,
+    /// Store [`crate::App::icons`] (as JSON) on the device.
+    SaveIcons,
+    /// Clear the retained `<prefix>/data/screen/<name>`: the screen is now
+    /// saved on the device, or was deleted in the web app.
+    ClearPushedScreen {
         name: String,
-        payload: Option<String>,
     },
     Restart,
 }
@@ -631,6 +782,33 @@ pub enum Effect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn noisy_battery_readings_give_a_steady_charge() {
+        let mut f = BatteryFilter::default();
+        assert_eq!(f.push(4140).percent, 94);
+        // Readings jumping by 40 mV, as measured on the reTerminal.
+        for mv in [4178, 4140, 4178, 4140, 4178, 4140, 4160, 4150] {
+            let p = f.push(mv).percent;
+            assert!((94..=96).contains(&p), "{mv}: {p}");
+        }
+        // A real drop comes through.
+        for _ in 0..40 {
+            f.push(4000);
+        }
+        assert_eq!(f.push(4000).percent, 80);
+    }
+
+    #[test]
+    fn battery_charge_follows_the_cell_voltage() {
+        let pct = |mv| Battery::from_millivolts(mv).percent;
+        assert_eq!(pct(4300), 100, "charging");
+        assert_eq!(pct(4200), 100);
+        assert_eq!(pct(4050), 85);
+        assert_eq!(pct(3830), 50);
+        assert_eq!(pct(3300), 0);
+        assert_eq!(pct(3000), 0, "flat");
+    }
 
     #[test]
     fn hex_colors() {
@@ -646,6 +824,10 @@ mod tests {
     #[test]
     fn default_settings_are_valid() {
         assert_eq!(Settings::default().validate(), Ok(()));
+        let paper = Settings::for_profile(&crate::Profile::RETERMINAL_E1001);
+        assert_eq!(paper.theme, ThemeKind::Light, "e-paper is black on white");
+        let tft = Settings::for_profile(&crate::Profile::FREENOVE_35);
+        assert_eq!(tft.theme, ThemeKind::Dark);
     }
 
     #[test]

@@ -215,9 +215,10 @@ pub enum Align {
     Right,
 }
 
-/// Draws one line of text. `pos.y` is the vertical centre of the line.
+/// The renderer for `font`. Characters the font lacks (such as €) are
+/// left out; otherwise the whole text would not be drawn.
 const fn renderer(font: Font) -> FontRenderer {
-    match font {
+    let renderer = match font {
         Font::Small => FontRenderer::new::<fonts::u8g2_font_helvR12_tf>(),
         Font::Body => FontRenderer::new::<fonts::u8g2_font_helvR14_tf>(),
         Font::Medium => FontRenderer::new::<fonts::u8g2_font_helvR18_tf>(),
@@ -228,7 +229,8 @@ const fn renderer(font: Font) -> FontRenderer {
         Font::Huge => FontRenderer::new::<fonts::u8g2_font_logisoso50_tf>(),
         Font::Day => FontRenderer::new::<fonts::u8g2_font_logisoso62_tn>(),
         Font::Clock => FontRenderer::new::<fonts::u8g2_font_logisoso78_tn>(),
-    }
+    };
+    renderer.with_ignore_unknown_chars(true)
 }
 
 /// Width of `s` in pixels when drawn with `font`.
@@ -239,6 +241,18 @@ pub fn text_width(font: Font, s: &str) -> i32 {
         .ok()
         .and_then(|d| d.bounding_box)
         .map_or(0, |b| b.size.width as i32)
+}
+
+/// `s` without the characters `font` cannot draw, and without the spaces
+/// that leaves at either end (a symbol in front of a text, for example).
+#[must_use]
+pub fn printable(font: Font, s: &str) -> String {
+    let mut buf = [0u8; 4];
+    let kept: String = s
+        .chars()
+        .filter(|ch| ch.is_whitespace() || text_width(font, ch.encode_utf8(&mut buf)) > 0)
+        .collect();
+    kept.trim().to_owned()
 }
 
 /// The largest of `fonts` (given largest first) in which `s` fits `width`.
@@ -306,8 +320,7 @@ pub fn text(c: &mut Canvas<'_>, font: Font, s: &str, pos: Point, align: Align, c
         Align::Center => HorizontalAlignment::Center,
         Align::Right => HorizontalAlignment::Right,
     };
-    // Glyphs missing from the font are skipped by the renderer's error path;
-    // there is nothing useful to do about them on a 3.5" screen.
+    // Missing glyphs are skipped (see `renderer`); the canvas cannot fail.
     let _ = renderer.render_aligned(
         s,
         pos,
@@ -350,6 +363,25 @@ pub fn str_key(s: &str) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn characters_a_font_lacks_are_dropped_with_their_space() {
+        assert_eq!(
+            super::printable(super::Font::Body, " \u{271d} Felber Anton "),
+            "Felber Anton"
+        );
+        assert_eq!(super::printable(super::Font::Body, "1.769 €"), "1.769");
+    }
+
+    #[test]
+    fn text_with_a_missing_glyph_is_still_drawn() {
+        // The fonts have no euro sign; the rest of the text must show.
+        let with = super::text_width(super::Font::Huge, "1.769 €");
+        assert!(
+            with >= super::text_width(super::Font::Huge, "1.769"),
+            "{with}"
+        );
+    }
+
     use super::*;
 
     /// A display that records every pixel it receives.

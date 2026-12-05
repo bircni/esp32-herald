@@ -1,5 +1,5 @@
-//! The rotary switch (up, down, press) and the MENU and EXIT buttons. All
-//! pull to ground when pressed; each stands for one action.
+//! Buttons that pull their pin to ground when pressed (a rotary switch's
+//! directions count as buttons too); each stands for one action.
 
 use esp_idf_svc::hal::gpio::{Input, PinDriver};
 use ui::Action;
@@ -19,6 +19,8 @@ pub struct Buttons<'d> {
 }
 
 impl<'d> Buttons<'d> {
+    /// Each pin with the action its button stands for. Configure the pins
+    /// with a pull-up.
     pub fn new(pins: impl IntoIterator<Item = (PinDriver<'d, Input>, Action)>) -> Self {
         Self {
             keys: pins

@@ -11,6 +11,7 @@ The two existing boards are the examples to copy from:
 |---|---|---|---|
 | Freenove ESP32 Display 3.5" | `firmware/boards/freenove-35` | 480x320 colour TFT, region redraw | resistive touch |
 | Elecrow CrowPanel 5.79" | `firmware/boards/crowpanel-579` | 272x792 black-and-white e-paper, whole frames | rotary switch, buttons |
+| Seeed reTerminal E1001 | `firmware/boards/reterminal-e1001` | 800x480 black-and-white e-paper, whole frames | buttons |
 
 ## 1. Profile
 
@@ -24,10 +25,11 @@ it with `--board <name>`.
 
 ## 2. Layout, only for a new screen size
 
-`ui::layout::Layout::for_profile` picks the layout from the size as the
-screen is used: taller than wide gets the portrait layout (272x792), low and
-wide (under 300 pixels high) the wide one (792x272), the rest the landscape
-one (480x320). A board of one of these sizes needs nothing here.
+`ui::layout::Layout::for_profile` picks the layout from the screen as it
+is used: taller than wide gets the portrait layout (272x792), other
+black-and-white whole-frame screens (e-paper) the wide one, which takes any
+size from 792x272 up (800x480 too), the rest the landscape one (480x320).
+A board of one of these sizes needs nothing here.
 
 For another size, add a variant to `Layout` and a module next to
 `landscape.rs`, `portrait.rs` and `wide.rs` (the e-paper layouts share
@@ -38,7 +40,7 @@ area (`views::custom::Area`). Extend `tests/redraw.rs` with the new size.
 
 ## 3. Board crate
 
-Copy the closer of the two crates to `firmware/boards/<name>` and change:
+Copy the closest crate to `firmware/boards/<name>` and change:
 
 - `Cargo.toml`: package and binary name `herald-<name>`, and
   `esp_idf_sdkconfig_defaults` pointing at the board's own file.
@@ -55,9 +57,16 @@ Copy the closer of the two crates to `firmware/boards/<name>` and change:
     `app.act(action, env)` per press; then `app.tick(env)`.
   - `present`: colour displays without PSRAM use
     `ui::present::RegionPresenter` with any `DrawTarget<Color = Rgb565>`;
-    e-paper and other whole-frame displays use `FramePresenter` and convert
-    the frame into the controller's memory layout (add that conversion to
+    other whole-frame displays use `FramePresenter` and convert the frame
+    into the controller's memory layout (add that conversion to
     `ui::present::panel`, with a test).
+
+An e-paper board needs less: it depends on `herald-epaper`, writes its
+controller's driver as a `herald_epaper::Panel` (`PROFILE` and `show`,
+which packs the frame with `ui::present::panel::pack` and a `Geometry`),
+talks to the controller through `herald_epaper::Bus`, and runs
+`herald_epaper::Paper::new(panel, buttons)`, which is the whole
+`herald_esp::Board`. `reterminal-e1001` is the smallest example.
   - `outputs` (optional): backlight, LED, speaker.
 
 `herald_esp::start` and `herald_esp::run` do the rest.

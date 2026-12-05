@@ -19,11 +19,12 @@ pub struct Shared {
     net: Mutex<NetState>,
     mqtt: Mutex<Option<bool>>,
     rssi: Mutex<Option<i8>>,
+    battery: Mutex<Option<ui::model::Battery>>,
     /// The running firmware slot, e.g. `ota_0`.
     firmware_slot: Option<String>,
-    /// Custom screens to publish retained on MQTT: name and payload
-    /// (`None` clears). Drained by the MQTT link.
-    outbox: Mutex<Vec<(String, Option<String>)>>,
+    /// Pushed screens whose retained MQTT message to clear. Drained by
+    /// the MQTT link.
+    outbox: Mutex<Vec<String>>,
     storage: Mutex<Storage>,
     beeps: Mutex<Vec<Beep>>,
     /// Monotonic time at which to restart, if one is pending.
@@ -46,6 +47,7 @@ impl Shared {
             net: Mutex::new(NetState::Offline),
             mqtt: Mutex::new(None),
             rssi: Mutex::new(None),
+            battery: Mutex::new(None),
             firmware_slot,
             outbox: Mutex::new(Vec::new()),
             storage: Mutex::new(storage),
@@ -74,15 +76,21 @@ impl Shared {
             rssi: *lock(&self.rssi),
             heap_free: Some(free_heap()),
             firmware_slot: self.firmware_slot.clone(),
+            battery: *lock(&self.battery),
         }
+    }
+
+    pub fn set_battery(&self, battery: Option<ui::model::Battery>) {
+        *lock(&self.battery) = battery;
     }
 
     pub fn set_rssi(&self, rssi: Option<i8>) {
         *lock(&self.rssi) = rssi;
     }
 
-    /// Screens waiting to be published, and forgets them.
-    pub fn take_outbox(&self) -> Vec<(String, Option<String>)> {
+    /// Screens whose retained message waits to be cleared, and forgets
+    /// them.
+    pub fn take_outbox(&self) -> Vec<String> {
         std::mem::take(&mut *lock(&self.outbox))
     }
 
@@ -131,9 +139,13 @@ impl Shared {
                     lock(&self.storage).save_wifi(&WifiCredentials { ssid, password });
                     self.schedule_restart();
                 }
-                Effect::PublishScreen { name, payload } => {
-                    lock(&self.outbox).push((name, payload));
+                Effect::SaveIcons => {
+                    lock(&self.storage).save_icons(&app.icons().to_json().to_string());
                 }
+                Effect::SaveScreens => {
+                    lock(&self.storage).save_screens(&app.saved_screens_json());
+                }
+                Effect::ClearPushedScreen { name } => lock(&self.outbox).push(name),
                 Effect::Restart => {
                     log::info!("restart requested");
                     self.schedule_restart();

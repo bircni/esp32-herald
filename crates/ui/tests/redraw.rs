@@ -446,3 +446,32 @@ fn e_paper_bands_match_one_pass() {
     r.run("setup", 300, None);
     assert!(r.checks > 100);
 }
+
+#[test]
+fn large_e_paper_bands_match_one_pass() {
+    let mut r = Rig::new(Profile::RETERMINAL_E1001);
+    r.check("first frame");
+    r.put("/api/weather", FORECAST);
+    for i in 0..12 {
+        r.put(
+            &format!("/api/items/n{i}"),
+            r#"{"text":"Another one","color":"red"}"#,
+        );
+    }
+    r.run("dashboard", 61_000, None);
+    for (name, screen) in [("all", ALL_WIDGETS), ("extras", EXTRA_WIDGETS)] {
+        r.put(&format!("/api/screens/{name}"), screen);
+        r.post("/api/view", &format!(r#"{{"view":"{name}"}}"#));
+        r.run(name, 300, None);
+    }
+    r.post("/api/view", r#"{"view":"home"}"#);
+    r.request("DELETE", "/api/weather", "");
+    r.run("no weather", 300, None);
+    r.env.net = NetState::Setup {
+        ssid: "Herald-1234".into(),
+        password: "secret12".into(),
+        ip: "192.168.71.1".into(),
+    };
+    r.run("setup", 300, None);
+    assert!(r.checks > 50);
+}

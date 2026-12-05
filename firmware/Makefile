@@ -2,6 +2,7 @@
 #
 #   freenove-35    Freenove ESP32 Display 3.5" (ESP32)
 #   crowpanel-579  Elecrow CrowPanel 5.79" e-paper (ESP32-S3)
+#   reterminal-e1001  Seeed reTerminal E1001 7.5" e-paper (ESP32-S3)
 #
 # make build-<board>                  release image
 # make clippy-<board>                 lints for one board
@@ -14,13 +15,16 @@
 #
 # Needs the ESP Rust toolchain (`espup install`, then `. ~/export-esp.sh`).
 
-BOARDS := freenove-35 crowpanel-579
+BOARDS := freenove-35 crowpanel-579 reterminal-e1001
 TARGET_freenove-35 := xtensa-esp32-espidf
 CHIP_freenove-35 := esp32
 FLASH_freenove-35 := 4mb
 TARGET_crowpanel-579 := xtensa-esp32s3-espidf
 CHIP_crowpanel-579 := esp32s3
 FLASH_crowpanel-579 := 8mb
+TARGET_reterminal-e1001 := xtensa-esp32s3-espidf
+CHIP_reterminal-e1001 := esp32s3
+FLASH_reterminal-e1001 := 16mb
 
 PORT ?=
 TOKEN ?=

@@ -21,6 +21,9 @@ use crate::{
 };
 
 const STATS_INTERVAL_MS: u64 = 60_000;
+/// Often enough for the filter to average out the noise of single
+/// readings; each takes a few milliseconds.
+const BATTERY_INTERVAL_MS: u64 = 10_000;
 
 /// One board: its display, input and outputs. The loop calls `input`,
 /// carries out what the app asked for, then `present` and `outputs`.
@@ -48,6 +51,12 @@ pub trait Board {
     /// Backlight, LED and speaker. Boards without them ignore this.
     fn outputs(&mut self, out: &Outputs, now_ms: u64) {
         let _ = (out, now_ms);
+    }
+
+    /// The battery's voltage in millivolts, on boards that can measure
+    /// it. Called every 10 s; the loop smooths the readings.
+    fn battery_mv(&mut self) -> Option<u16> {
+        None
     }
 }
 
@@ -109,12 +118,24 @@ where
         nvs,
         storage,
     } = start;
-    let settings = storage.settings().unwrap_or_default();
+    let settings = storage
+        .settings()
+        .unwrap_or_else(|| ui::Settings::for_profile(&B::PROFILE));
     let mut timezone = settings.timezone.clone();
     shared::set_timezone(&timezone);
     // Ignored by the app on boards without touch.
     let calibration = storage.calibration();
-    let app = App::new(B::PROFILE, settings, calibration);
+    let mut app = App::new(B::PROFILE, settings, calibration);
+    if let Some(saved) = storage.screens() {
+        for problem in app.restore_screens(&saved) {
+            log::warn!("{problem}");
+        }
+    }
+    if let Some(icons) = storage.icons() {
+        for problem in app.restore_icons(&icons) {
+            log::warn!("{problem}");
+        }
+    }
     let shared = Arc::new(Shared::new(app, storage, net::running_slot()));
     if B::NETWORK {
         net::spawn(Arc::clone(&shared), modem, sysloop, nvs)?;
@@ -125,8 +146,15 @@ where
 
     let mut stats = Stats::default();
     let mut next_stats_ms = STATS_INTERVAL_MS;
+    let mut next_battery_ms = 0;
+    let mut battery = ui::model::BatteryFilter::default();
     loop {
         let started = Instant::now();
+        let now_ms = shared.env().now_ms;
+        if now_ms >= next_battery_ms {
+            next_battery_ms = now_ms + BATTERY_INTERVAL_MS;
+            shared.set_battery(board.battery_mv().map(|mv| battery.push(mv)));
+        }
         let env = shared.env();
         let mut out = {
             let mut app = shared.app();

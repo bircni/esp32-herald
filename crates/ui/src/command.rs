@@ -16,7 +16,7 @@ use crate::{
     gesture::Gesture,
     logbuf,
     model::{Effect, Env, NetState, Settings},
-    screen::Screen,
+    values::Reading,
     views::icons::Symbol,
     weather,
 };
@@ -57,16 +57,38 @@ pub enum Command {
         on: bool,
     },
     GetScreens,
-    /// Adds or replaces a custom screen. `publish` asks for it to be
-    /// published retained on MQTT, for screens that came in over HTTP.
+    /// Adds or replaces a custom screen: saved on the device when it came
+    /// over HTTP (`save`), kept in RAM when pushed over MQTT.
     PutScreen {
         name: String,
-        screen: Screen,
-        publish: bool,
+        /// The JSON as sent; its text may hold placeholders.
+        screen: Value,
+        save: bool,
     },
+    /// Removes a screen; `save` as for [`Command::PutScreen`].
     DeleteScreen {
         name: String,
-        publish: bool,
+        save: bool,
+    },
+    GetValues,
+    /// The built-in pages as screens for this layout, to start editing.
+    GetDefaults,
+    GetIcons,
+    /// Adds or replaces an uploaded icon (see [`crate::own_icons`]).
+    PutIcon {
+        name: String,
+        icon: Value,
+    },
+    DeleteIcon(String),
+    /// A message on a topic that values are bound to.
+    Bound {
+        topic: String,
+        payload: Vec<u8>,
+    },
+    /// Sets a value; `None` removes it.
+    SetValue {
+        key: String,
+        reading: Option<Reading>,
     },
     /// The recent log lines.
     GetLog,
@@ -90,6 +112,9 @@ impl Command {
                 | Self::GetSettings
                 | Self::GetItems
                 | Self::GetScreens
+                | Self::GetValues
+                | Self::GetDefaults
+                | Self::GetIcons
                 | Self::GetLog
         )
     }
@@ -240,6 +265,28 @@ pub fn execute(app: &mut App, env: &Env, command: Command) -> Result<Reply, Reje
         Command::PatchSettings(patch) => return patch_settings(app, patch).map(Reply::Json),
         Command::GetItems => return Ok(Reply::Json(items_json(app, env))),
         Command::GetScreens => return Ok(Reply::Json(screens_json(app))),
+        Command::GetValues => return Ok(Reply::Json(values_json(app))),
+        Command::GetDefaults => return Ok(Reply::Json(defaults_json(app))),
+        Command::GetIcons => return Ok(Reply::Json(app.icons().to_json())),
+        Command::PutIcon { name, icon } => {
+            app.put_icon(&name, &icon).map_err(|e| reject(400, e))?;
+            ok()
+        }
+        Command::DeleteIcon(name) => {
+            if !app.remove_icon(&name) {
+                return Err(reject(404, format!("no icon {name:?}")));
+            }
+            ok()
+        }
+        Command::Bound { topic, payload } => {
+            app.apply_bound(&topic, &payload)
+                .map_err(|e| reject(400, e))?;
+            ok()
+        }
+        Command::SetValue { key, reading } => {
+            app.set_value(&key, reading).map_err(|e| reject(400, e))?;
+            ok()
+        }
         Command::PutItem { id, item } => put_item(app, env, id, &item)?,
         Command::DeleteItem(id) => {
             if !app.remove_item(&id) {
@@ -287,33 +334,10 @@ pub fn execute(app: &mut App, env: &Env, command: Command) -> Result<Reply, Reje
             }
             ok()
         }
-        Command::PutScreen {
-            name,
-            screen,
-            publish,
-        } => {
-            let payload = publish.then(|| serde_json::to_string(&screen).unwrap_or_default());
-            app.put_screen(&name, screen, env.now_ms)
-                .map_err(|e| reject(400, e))?;
-            if let Some(payload) = payload {
-                app.push_effect(Effect::PublishScreen {
-                    name,
-                    payload: Some(payload),
-                });
-            }
-            ok()
+        Command::PutScreen { name, screen, save } => {
+            return put_screen(app, env, &name, screen, save).map(Reply::Json);
         }
-        // Idempotent: clearing a screen on the broker echoes back here.
-        Command::DeleteScreen { name, publish } => {
-            app.remove_screen(&name);
-            if publish {
-                app.push_effect(Effect::PublishScreen {
-                    name,
-                    payload: None,
-                });
-            }
-            ok()
-        }
+        Command::DeleteScreen { name, save } => delete_screen(app, name, save),
         Command::Restart => {
             app.push_effect(Effect::Restart);
             ok()
@@ -322,6 +346,52 @@ pub fn execute(app: &mut App, env: &Env, command: Command) -> Result<Reply, Reje
         Command::Nothing => ok(),
     };
     Ok(Reply::Json(json!({ "ok": done })))
+}
+
+/// Removes a screen. Idempotent: clearing a screen on the broker echoes
+/// back here. An MQTT message never removes a saved screen: clearing the
+/// retained message after a takeover arrives here too. Deleting an edited
+/// built-in page brings back the page as made.
+fn delete_screen(app: &mut App, name: String, save: bool) -> Value {
+    if save && app.is_edited(&name) {
+        app.remove_screen(&name);
+        return ok();
+    }
+    match app.screens().named(&name).map(|e| e.saved) {
+        Some(true) if !save => {}
+        Some(saved) => {
+            app.remove_screen(&name);
+            if save && !saved {
+                app.push_effect(Effect::ClearPushedScreen { name });
+            }
+        }
+        None => {}
+    }
+    ok()
+}
+
+fn put_screen(
+    app: &mut App,
+    env: &Env,
+    name: &str,
+    template: Value,
+    save: bool,
+) -> Result<Value, Rejection> {
+    if save {
+        let bytes = app
+            .save_screen(name, template, env.now_ms)
+            .map_err(|e| reject(400, e))?;
+        Ok(json!({
+            "ok": true,
+            "saved_bytes": bytes,
+            "saved_max": crate::app::SAVED_SCREENS_MAX,
+        }))
+    } else {
+        let saved = app.screens().named(name).is_some_and(|e| e.saved);
+        app.push_screen(name, template, env.now_ms)
+            .map_err(|e| reject(if saved { 409 } else { 400 }, e))?;
+        Ok(json!({ "ok": true }))
+    }
 }
 
 fn patch_settings(app: &mut App, patch: Map<String, Value>) -> Result<Value, Rejection> {
@@ -445,9 +515,46 @@ pub fn screens_json(app: &App) -> Value {
         .ordered()
         .into_iter()
         .filter_map(|slot| screens.get(slot))
-        .map(|e| (e.name.clone(), json!(e.screen)))
+        .map(|e| (e.name.clone(), e.template.clone()))
+        .chain(app.overrides().map(|(n, t)| (n.clone(), t.clone())))
         .collect::<Map<String, Value>>()
         .into()
+}
+
+/// Each editable built-in page: its default as a screen for the current
+/// layout, and whether it was edited.
+#[must_use]
+pub fn defaults_json(app: &App) -> Value {
+    crate::defaults::EDITABLE
+        .iter()
+        .filter_map(|name| {
+            let template = crate::defaults::template(name, app.layout())?;
+            let info = json!({ "default": template, "edited": app.is_edited(name) });
+            Some(((*name).to_owned(), info))
+        })
+        .collect::<Map<String, Value>>()
+        .into()
+}
+
+/// Every value, and every key the screens use but nothing has set yet
+/// (as `null`), so the web app can show what is missing.
+#[must_use]
+pub fn values_json(app: &App) -> Value {
+    let mut out: Map<String, Value> = app
+        .screens()
+        .keys()
+        .into_iter()
+        .map(|k| (k, Value::Null))
+        .collect();
+    for (key, r) in app.values().iter() {
+        let v = if r.unit.is_empty() {
+            r.value.clone()
+        } else {
+            json!({ "value": r.value, "unit": r.unit })
+        };
+        out.insert(key.clone(), v);
+    }
+    out.into()
 }
 
 /// One decimal place, without the noise of an `f32` widened to `f64`
@@ -475,15 +582,18 @@ pub fn state(app: &App, env: &Env) -> Value {
         Some(true) => "connected",
     };
     let s = app.settings();
-    let views: Vec<Value> = app
-        .nav_order()
+    // The pages the layout steps through: on e-paper the forecast and the
+    // calendar are part of the dashboard, not pages of their own.
+    let (pages, current) = app.layout().pages(app);
+    let views: Vec<Value> = pages
         .into_iter()
         .map(|v| json!({ "name": app.view_name(v), "custom": v.built_in_name().is_none() }))
         .collect();
     json!({
         "version": crate::VERSION,
         "uptime_s": env.now_ms / 1000,
-        "view": app.view_name(app.view()),
+        "view": app.view_name(current),
+        "battery": env.battery.map(|b| json!({ "percent": b.percent, "millivolts": b.millivolts })),
         "views": views,
         "asleep": app.is_asleep(),
         "night": app.is_night(),
@@ -533,7 +643,7 @@ pub fn state(app: &App, env: &Env) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Calibration, ItemColor};
+    use crate::model::{Calibration, ItemColor, ViewId};
 
     fn app() -> App {
         App::new(
@@ -575,6 +685,13 @@ mod tests {
             ),
             (Some(272), Some(false))
         );
+        assert_eq!(
+            s["views"].as_array().map(Vec::len),
+            Some(2),
+            "e-paper pages: the dashboard and the info page"
+        );
+        paper.set_view(ViewId::Forecast, 0);
+        assert_eq!(state(&paper, &env)["view"], "home", "the page shown");
         let frame = crate::present::FramePresenter::new(50).render(&paper, &env);
         paper.set_shown_frame(frame);
         assert_eq!(state(&paper, &env)["frame"], "1");

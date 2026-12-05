@@ -56,6 +56,8 @@ macro_rules! warn {
 }
 
 const SETTINGS_FILE: &str = "sim-settings.json";
+const SCREENS_FILE: &str = "sim-screens.json";
+const ICONS_FILE: &str = "sim-icons.json";
 const CALIBRATION_FILE: &str = "sim-calibration.json";
 const TICK: Duration = Duration::from_millis(30);
 
@@ -64,7 +66,8 @@ struct Shared {
     net: Mutex<NetState>,
     mqtt: Mutex<Option<bool>>,
     /// Screens to publish retained on MQTT: name and payload (`None` clears).
-    outbox: Mutex<Vec<(String, Option<String>)>>,
+    /// Pushed screens whose retained message to clear.
+    outbox: Mutex<Vec<String>>,
     start: Instant,
     /// Where settings are stored; `None` keeps everything in memory.
     storage: Option<PathBuf>,
@@ -94,6 +97,7 @@ impl Shared {
             rssi: Some(-48),
             heap_free: None,
             firmware_slot: None,
+            battery: None,
         }
     }
 
@@ -114,11 +118,19 @@ impl Shared {
                     say!("[wifi] credentials for {ssid:?} saved, reconnecting");
                     *self.net.lock().unwrap_or_else(PoisonError::into_inner) = connected_net();
                 }
-                Effect::PublishScreen { name, payload } => {
+                Effect::SaveScreens => {
+                    let saved = app.saved_screens_json();
+                    self.save(
+                        SCREENS_FILE,
+                        &serde_json::from_str(&saved).unwrap_or_default(),
+                    );
+                }
+                Effect::SaveIcons => self.save(ICONS_FILE, &app.icons().to_json()),
+                Effect::ClearPushedScreen { name } => {
                     self.outbox
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .push((name, payload));
+                        .push(name);
                 }
                 Effect::Restart => say!("[system] restart requested (ignored in the simulator)"),
             }
@@ -232,12 +244,29 @@ fn main() {
         .as_deref()
         .and_then(|dir| load(dir, SETTINGS_FILE))
         .filter(|s: &Settings| s.validate().is_ok())
-        .unwrap_or_default();
+        .unwrap_or_else(|| Settings::for_profile(&args.board));
     // The mouse already reports screen coordinates.
     let board = args.board;
     let calibration = (!args.calibrate).then(|| Calibration::identity(board.width, board.height));
+    let mut app = App::new(board, settings, calibration);
+    if let Some(saved) = storage
+        .as_deref()
+        .and_then(|dir| load::<serde_json::Value>(dir, SCREENS_FILE))
+    {
+        for problem in app.restore_screens(&saved.to_string()) {
+            eprintln!("{problem}");
+        }
+    }
+    if let Some(icons) = storage
+        .as_deref()
+        .and_then(|dir| load::<serde_json::Value>(dir, ICONS_FILE))
+    {
+        for problem in app.restore_icons(&icons.to_string()) {
+            eprintln!("{problem}");
+        }
+    }
     let shared = Arc::new(Shared {
-        app: Mutex::new(App::new(board, settings, calibration)),
+        app: Mutex::new(app),
         net: Mutex::new(if args.setup {
             setup_net()
         } else {
@@ -724,11 +753,9 @@ fn run_mqtt(shared: Arc<Shared>) {
                 let outbox = std::mem::take(
                     &mut *shared.outbox.lock().unwrap_or_else(PoisonError::into_inner),
                 );
-                for (name, payload) in outbox {
+                for name in outbox {
                     let topic = c.config.screen_topic(&name);
-                    let _ = c
-                        .client
-                        .try_publish(topic, qos, true, payload.unwrap_or_default());
+                    let _ = c.client.try_publish(topic, qos, true, "");
                 }
                 for line in ui::logbuf::take_pending() {
                     let _ = c.client.try_publish(c.config.log_topic(), qos, false, line);
@@ -875,6 +902,80 @@ fn epaper_screenshots(dir: &Path, env: &mut Env) -> Result<usize, String> {
     shot(app, env, "de-dashboard")?;
     Ok(count)
 }
+
+/// The large e-paper board (800x480): the wide layout at another size.
+fn large_epaper_screenshots(dir: &Path, env: &mut Env) -> Result<usize, String> {
+    let settings = Settings {
+        theme: ui::model::ThemeKind::Light,
+        ..Settings::default()
+    };
+    let app = &mut App::new(Profile::RETERMINAL_E1001, settings, None);
+    let size = app.layout().area().size;
+    let mut display = SimulatorDisplay::<Rgb565>::new(size);
+    let mut present = FramePresenter::new(size.height as usize);
+    let mut count = 0;
+    let mut shot = |app: &App, env: &Env, name: &str| -> Result<(), String> {
+        show_frame(&mut display, &present.render(app, env));
+        count += 1;
+        let file = dir.join(format!("epaper-large-{count:02}-{name}.png"));
+        display
+            .to_rgb_output_image(&output_settings())
+            .save_png(&file)
+            .map_err(|e| format!("{}: {e}", file.display()))
+    };
+    env.net = connected_net();
+    run(app, env, 60, None);
+    demo(app, env)?;
+    post(app, env, "/api/view", r#"{"view":"home"}"#)?;
+    shot(app, env, "dashboard")?;
+    for i in 0..10 {
+        request(
+            app,
+            env,
+            "PUT",
+            &format!("/api/items/extra{i}"),
+            r#"{"text":"Another notification","color":"grey"}"#,
+        )?;
+    }
+    shot(app, env, "overflow")?;
+    for (name, _) in DEMO_SCREENS {
+        post(app, env, "/api/view", &format!(r#"{{"view":"{name}"}}"#))?;
+        shot(app, env, &format!("screen-{name}"))?;
+    }
+    request(app, env, "DELETE", "/api/items", "")?;
+    long_items(app, env)?;
+    for (name, screen) in GRID_SCREENS {
+        request(app, env, "PUT", &format!("/api/screens/{name}"), screen)?;
+        post(app, env, "/api/view", &format!(r#"{{"view":"{name}"}}"#))?;
+        shot(app, env, &format!("grid-{name}"))?;
+    }
+    post(app, env, "/api/view", r#"{"view":"info"}"#)?;
+    run(app, env, 1_100, None);
+    shot(app, env, "info")?;
+    env.net = setup_net();
+    run(app, env, 60, None);
+    shot(app, env, "setup")?;
+    Ok(count)
+}
+
+/// Screens laid out in a grid with the data widgets, as the built-in
+/// pages will be.
+const GRID_SCREENS: [(&str, &str); 2] = [
+    (
+        "dashboard",
+        r#"{"grid":{"cols":3,"rows":2},"widgets":[
+            {"type":"clock","frame":false},{"type":"hours","frame":false},
+            {"type":"feed","span":[1,2],"frame":false},
+            {"type":"weather","frame":false},{"type":"days","frame":false}]}"#,
+    ),
+    (
+        "today",
+        r#"{"title":"Today","grid":{"cols":3,"rows":2},"widgets":[
+            {"type":"date","span":[2,1]},{"type":"sun"},
+            {"type":"month","span":[2,1]},
+            {"type":"icon","label":"Outside","value":"28","icon":[{"above":25,"icon":"sun"},{"icon":"temperature"}]}]}"#,
+    ),
+];
 
 /// Lets animations settle, with an optional finger on the screen.
 fn run(app: &mut App, env: &mut Env, ms: u64, touch: Option<(i32, i32)>) {
@@ -1028,6 +1129,7 @@ fn screenshots(dir: &Path) -> Result<(), String> {
     shot(&mut app, &env, "wifi-setup")?;
 
     count += epaper_screenshots(dir, &mut env)?;
+    count += large_epaper_screenshots(dir, &mut env)?;
 
     println!("{count} screenshots written to {}", dir.display());
     Ok(())

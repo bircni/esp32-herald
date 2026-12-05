@@ -8,6 +8,8 @@ const NAMESPACE: &str = "herald";
 const KEY_SETTINGS: &str = "settings";
 const KEY_CALIBRATION: &str = "calibration";
 const KEY_WIFI: &str = "wifi";
+const KEY_SCREENS: &str = "screens";
+const KEY_ICONS: &str = "icons";
 
 #[derive(Serialize, serde::Deserialize, Clone)]
 pub struct WifiCredentials {
@@ -26,16 +28,24 @@ impl Storage {
         })
     }
 
-    fn load<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
-        let mut buf = [0u8; 1024];
-        let text = match self.nvs.get_str(key, &mut buf) {
-            Ok(text) => text?,
-            Err(e) => {
-                log::warn!("reading {key} failed: {e}");
-                return None;
-            }
+    /// The text stored under `key`, however long.
+    fn load_text(&self, key: &str) -> Option<String> {
+        let read = || -> Result<Option<String>> {
+            let Some(len) = self.nvs.str_len(key)? else {
+                return Ok(None);
+            };
+            let mut buf = vec![0u8; len];
+            Ok(self.nvs.get_str(key, &mut buf)?.map(str::to_owned))
         };
-        match serde_json::from_str(text) {
+        read().unwrap_or_else(|e| {
+            log::warn!("reading {key} failed: {e}");
+            None
+        })
+    }
+
+    fn load<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
+        let text = self.load_text(key)?;
+        match serde_json::from_str(&text) {
             Ok(value) => Some(value),
             Err(e) => {
                 log::warn!("stored {key} is not valid, ignoring it: {e}");
@@ -68,6 +78,29 @@ impl Storage {
 
     pub fn save_calibration(&self, calibration: &ui::Calibration) {
         self.save(KEY_CALIBRATION, calibration);
+    }
+
+    /// The screens saved on the device, as JSON (see
+    /// [`ui::App::saved_screens_json`]).
+    pub fn screens(&self) -> Option<String> {
+        self.load_text(KEY_SCREENS)
+    }
+
+    pub fn save_screens(&self, json: &str) {
+        if let Err(e) = self.nvs.set_str(KEY_SCREENS, json) {
+            log::error!("saving screens failed: {e}");
+        }
+    }
+
+    /// The uploaded icons, as JSON (see [`ui::own_icons`]).
+    pub fn icons(&self) -> Option<String> {
+        self.load_text(KEY_ICONS)
+    }
+
+    pub fn save_icons(&self, json: &str) {
+        if let Err(e) = self.nvs.set_str(KEY_ICONS, json) {
+            log::error!("saving icons failed: {e}");
+        }
     }
 
     pub fn wifi(&self) -> Option<WifiCredentials> {

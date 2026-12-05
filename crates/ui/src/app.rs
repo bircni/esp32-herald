@@ -1,21 +1,32 @@
 //! The application: owns all state, reacts to touch and API calls, and
 //! repaints only the screen regions whose content changed.
 
+use serde_json::Value;
+
 use crate::{
     action::Action,
+    defaults,
     feed::{Feed, Item},
+    info,
     layout::Layout,
     model::{
         ALL_SCREENS, Beep, Calibration, Effect, Env, ItemColor, Led, NetState, RawTouch, Settings,
         ViewId,
     },
+    own_icons::{Bitmap, OwnIcons},
     profile::Profile,
-    screen::{Screen, Screens},
+    screen::{Entry, Screens},
     theme::Theme,
     touch::{Fed, Touch},
+    values::{Reading, Values},
     views,
     weather::{self, Weather},
 };
+
+/// Most bytes the saved screens may take on the device (compact JSON).
+/// The NVS partition is 20 KB on every board; settings and `WiFi` take
+/// about 2 KB.
+pub const SAVED_SCREENS_MAX: usize = 10 * 1024;
 
 /// After a touch, rotation waits this long before it moves on.
 pub const ROTATE_TOUCH_PAUSE_MS: u64 = 60_000;
@@ -47,6 +58,18 @@ pub struct App {
     /// When the weather was last set, to drop it once stale.
     weather_ms: u64,
     pub(crate) screens: Screens,
+    /// Readings that fill the screens' placeholders.
+    values: Values,
+    /// Icons uploaded to the device.
+    pub(crate) icons: OwnIcons,
+    /// Built-in pages edited in the web app, by name (see
+    /// [`crate::defaults::EDITABLE`]); the others are drawn as made.
+    overrides: std::collections::BTreeMap<String, Entry>,
+    /// The info page, and the language it was made in.
+    info: Option<Entry>,
+    info_lang: crate::i18n::Language,
+    /// When the system values (`sys.*`) were last updated.
+    system_at_ms: Option<u64>,
     /// Night mode applies right now (updated every tick).
     night_now: bool,
     /// Night mode applies and nothing has lit the screen (every tick).
@@ -75,6 +98,7 @@ impl App {
     /// without touch ignore it.
     #[must_use]
     pub fn new(profile: Profile, settings: Settings, calibration: Option<Calibration>) -> Self {
+        let info_lang = settings.language;
         Self {
             profile,
             settings,
@@ -87,6 +111,12 @@ impl App {
             weather: None,
             weather_ms: 0,
             screens: Screens::default(),
+            values: Values::default(),
+            overrides: std::collections::BTreeMap::new(),
+            icons: OwnIcons::default(),
+            info: Entry::new("info", info::template(info_lang), &Values::default()).ok(),
+            info_lang,
+            system_at_ms: None,
             night_now: false,
             night_dim: false,
             night_wake_until_ms: 0,
@@ -200,13 +230,48 @@ impl App {
         &self.screens
     }
 
-    /// Views in swipe order: the built-in ones, then custom screens by name.
+    /// Whether `view` is a built-in page switched off in the settings.
+    #[must_use]
+    pub fn is_hidden(&self, view: ViewId) -> bool {
+        view.built_in_name()
+            .is_some_and(|name| self.settings.hidden.iter().any(|h| h == name))
+    }
+
+    /// Where "home" leads: the home page, or the first page there is when
+    /// it is switched off.
+    #[must_use]
+    pub fn home_view(&self) -> ViewId {
+        let (pages, _) = self.layout().pages(self);
+        if pages.contains(&ViewId::Home) {
+            ViewId::Home
+        } else {
+            pages.first().copied().unwrap_or(ViewId::Info)
+        }
+    }
+
+    /// Views in swipe order: the built-in ones that are not switched off,
+    /// custom screens by name, then the info page.
     #[must_use]
     pub fn nav_order(&self) -> Vec<ViewId> {
         ViewId::BUILT_IN
             .into_iter()
+            .filter(|v| !self.is_hidden(*v))
             .chain(self.screens.ordered().into_iter().map(ViewId::Screen))
+            .chain([ViewId::Info])
             .collect()
+    }
+
+    /// The screen a view shows: custom screens, the info page and edited
+    /// built-in pages; `None` for a built-in page drawn as made.
+    #[must_use]
+    pub fn entry(&self, view: ViewId) -> Option<&Entry> {
+        match view {
+            ViewId::Screen(slot) => self.screens.get(slot),
+            ViewId::Info => self.info.as_ref(),
+            ViewId::Home | ViewId::Forecast | ViewId::Calendar => {
+                self.overrides.get(view.built_in_name()?)
+            }
+        }
     }
 
     #[must_use]
@@ -217,7 +282,9 @@ impl App {
                 .screens
                 .get(slot)
                 .map_or_else(String::new, |e| e.name.clone()),
-            (None, ViewId::Home | ViewId::Forecast | ViewId::Calendar) => String::new(),
+            (None, ViewId::Home | ViewId::Forecast | ViewId::Calendar | ViewId::Info) => {
+                String::new()
+            }
         }
     }
 
@@ -263,16 +330,273 @@ impl App {
         self.menu_open = false;
     }
 
-    /// Adds or replaces a custom screen.
+    /// Saves a custom screen on the device, from its template (the JSON as
+    /// sent, placeholders and all). A screen of that name pushed over MQTT
+    /// is taken over: its retained message is cleared. Returns how many
+    /// bytes the saved screens take now.
     ///
     /// # Errors
-    /// When the screen is invalid or all slots are taken.
-    pub fn put_screen(&mut self, name: &str, screen: Screen, now_ms: u64) -> Result<(), String> {
-        self.screens.put(name, screen, now_ms).map(|_| ())
+    /// When the screen is invalid, has a lifetime, all slots are taken or
+    /// the saved screens would not fit.
+    pub fn save_screen(
+        &mut self,
+        name: &str,
+        template: Value,
+        now_ms: u64,
+    ) -> Result<usize, String> {
+        if template.get("lifetime").is_some() {
+            return Err(
+                "lifetime is for screens pushed over MQTT; a saved screen stays until deleted"
+                    .to_owned(),
+            );
+        }
+        let mut saved = self.saved_map();
+        saved.insert(name.to_owned(), template.clone());
+        let bytes = Value::Object(saved).to_string().len();
+        if bytes > SAVED_SCREENS_MAX {
+            return Err(format!(
+                "the saved screens would take {:.1} KB, more than the {} KB the device keeps",
+                bytes as f32 / 1024.0,
+                SAVED_SCREENS_MAX / 1024
+            ));
+        }
+        if defaults::EDITABLE.contains(&name) {
+            let mut entry = Entry::new(name, template, &self.values)?;
+            entry.saved = true;
+            self.overrides.insert(name.to_owned(), entry);
+            self.push_effect(Effect::SaveScreens);
+            return Ok(bytes);
+        }
+        let pushed = self.screens.named(name).is_some_and(|e| !e.saved);
+        self.screens
+            .put(name, template, &self.values, now_ms, true)?;
+        self.push_effect(Effect::SaveScreens);
+        if pushed {
+            self.push_effect(Effect::ClearPushedScreen {
+                name: name.to_owned(),
+            });
+        }
+        Ok(bytes)
     }
 
+    /// Adds or replaces a screen pushed over MQTT, kept in RAM.
+    ///
+    /// # Errors
+    /// When the screen is invalid, all slots are taken, or a screen of
+    /// that name is saved on the device.
+    pub fn push_screen(&mut self, name: &str, template: Value, now_ms: u64) -> Result<(), String> {
+        if self.screens.named(name).is_some_and(|e| e.saved) {
+            return Err(format!(
+                "{name:?} is saved on the device; send its values instead"
+            ));
+        }
+        self.screens
+            .put(name, template, &self.values, now_ms, false)
+            .map(|_| ())
+    }
+
+    /// Puts back the screens saved on the device, at start-up. Ones that
+    /// no longer pass the checks are dropped; returns why, for the log.
+    pub fn restore_screens(&mut self, json: &str) -> Vec<String> {
+        let saved: serde_json::Map<String, Value> = match serde_json::from_str(json) {
+            Ok(saved) => saved,
+            Err(e) => return vec![format!("saved screens are not valid, ignoring them: {e}")],
+        };
+        saved
+            .into_iter()
+            .filter_map(|(name, template)| {
+                let restored = if defaults::EDITABLE.contains(&name.as_str()) {
+                    Entry::new(&name, template, &self.values).map(|mut entry| {
+                        entry.saved = true;
+                        self.overrides.insert(name.clone(), entry);
+                    })
+                } else {
+                    self.screens
+                        .put(&name, template, &self.values, 0, true)
+                        .map(|_| ())
+                };
+                restored
+                    .err()
+                    .map(|e| format!("saved screen {name:?} dropped: {e}"))
+            })
+            .collect()
+    }
+
+    /// Adds or replaces an uploaded icon and saves the icons.
+    ///
+    /// # Errors
+    /// When the icon or its name is invalid, or all places are taken.
+    pub fn put_icon(&mut self, name: &str, json: &Value) -> Result<(), String> {
+        let icon = Bitmap::parse(json)?;
+        self.icons.put(name, icon)?;
+        self.push_effect(Effect::SaveIcons);
+        Ok(())
+    }
+
+    pub fn remove_icon(&mut self, name: &str) -> bool {
+        let removed = self.icons.remove(name);
+        if removed {
+            self.push_effect(Effect::SaveIcons);
+        }
+        removed
+    }
+
+    #[must_use]
+    pub const fn icons(&self) -> &OwnIcons {
+        &self.icons
+    }
+
+    /// Puts back the icons saved on the device, at start-up; returns
+    /// problems, for the log.
+    pub fn restore_icons(&mut self, json: &str) -> Vec<String> {
+        let saved: serde_json::Map<String, Value> = match serde_json::from_str(json) {
+            Ok(saved) => saved,
+            Err(e) => return vec![format!("saved icons are not valid, ignoring them: {e}")],
+        };
+        saved
+            .into_iter()
+            .filter_map(|(name, json)| {
+                Bitmap::parse(&json)
+                    .and_then(|icon| self.icons.put(&name, icon))
+                    .err()
+                    .map(|e| format!("saved icon {name:?} dropped: {e}"))
+            })
+            .collect()
+    }
+
+    /// The saved screens and edited built-in pages, by name.
+    fn saved_map(&self) -> serde_json::Map<String, Value> {
+        let mut saved = self.screens.saved();
+        for (name, entry) in &self.overrides {
+            saved.insert(name.clone(), entry.template.clone());
+        }
+        saved
+    }
+
+    /// The saved screens, as the platform stores them.
+    #[must_use]
+    pub fn saved_screens_json(&self) -> String {
+        Value::Object(self.saved_map()).to_string()
+    }
+
+    /// Whether the built-in page `name` was edited.
+    #[must_use]
+    pub fn is_edited(&self, name: &str) -> bool {
+        self.overrides.contains_key(name)
+    }
+
+    /// The edited built-in pages' templates, by name.
+    pub fn overrides(&self) -> impl Iterator<Item = (&String, &Value)> {
+        self.overrides.iter().map(|(name, e)| (name, &e.template))
+    }
+
+    #[must_use]
+    pub const fn values(&self) -> &Values {
+        &self.values
+    }
+
+    /// Sets or, with `None`, removes a value, and fills the screens that
+    /// use it again.
+    ///
+    /// # Errors
+    /// When the key is invalid or the store is full.
+    pub fn set_value(&mut self, key: &str, reading: Option<Reading>) -> Result<(), String> {
+        if key.starts_with(info::PREFIX) {
+            return Err(format!(
+                "{}* values come from the device itself",
+                info::PREFIX
+            ));
+        }
+        self.store_value(key, reading)?;
+        Ok(())
+    }
+
+    /// Fills the values bound to `topic` from a message published there;
+    /// an empty message removes them.
+    ///
+    /// # Errors
+    /// The first binding whose field the message does not have.
+    pub fn apply_bound(&mut self, topic: &str, payload: &[u8]) -> Result<(), String> {
+        let bound: Vec<_> = self
+            .settings
+            .bindings
+            .iter()
+            .filter(|(_, b)| b.topic == topic)
+            .map(|(k, b)| (k.clone(), b.clone()))
+            .collect();
+        let blank = payload.iter().all(u8::is_ascii_whitespace);
+        let mut first_error = None;
+        for (key, binding) in bound {
+            let reading = if blank {
+                Ok(None)
+            } else {
+                binding.reading(payload).map(Some)
+            };
+            if let Err(e) = reading.and_then(|r| self.store_value(&key, r)) {
+                first_error.get_or_insert_with(|| format!("{key}: {e}"));
+            }
+        }
+        first_error.map_or(Ok(()), Err)
+    }
+
+    /// Sets a value and fills what uses it again; returns whether
+    /// anything drawn changed.
+    fn store_value(&mut self, key: &str, reading: Option<Reading>) -> Result<bool, String> {
+        if !self.values.set(key, reading)? {
+            return Ok(false);
+        }
+        let rev = self.screens.rev();
+        self.screens.refill(key, &self.values);
+        let info = self
+            .info
+            .as_mut()
+            .is_some_and(|i| i.refill(key, &self.values));
+        let mut edited = false;
+        for entry in self.overrides.values_mut() {
+            edited |= entry.refill(key, &self.values);
+        }
+        Ok(info || edited || self.screens.rev() != rev)
+    }
+
+    /// Brings the system values (`sys.*`) and the info page up to date,
+    /// once a second.
+    fn update_system(&mut self, env: &Env) {
+        if self
+            .system_at_ms
+            .is_some_and(|at| env.now_ms.saturating_sub(at) < 1000)
+        {
+            return;
+        }
+        self.system_at_ms = Some(env.now_ms);
+        let mut changed = self.info_lang != self.settings.language;
+        if changed {
+            self.info_lang = self.settings.language;
+            self.info = Entry::new("info", info::template(self.info_lang), &self.values).ok();
+        }
+        for (key, text) in info::system_values(&self.settings, &self.profile, env) {
+            let reading = text.map(|t| Reading {
+                value: Value::from(t),
+                unit: String::new(),
+            });
+            let key = format!("{}{key}", info::PREFIX);
+            changed |= self.store_value(&key, reading).unwrap_or(false);
+        }
+        if changed {
+            self.note_change();
+        }
+    }
+
+    /// Removes a screen; a saved one is also removed from the device.
     pub fn remove_screen(&mut self, name: &str) -> bool {
+        if self.overrides.remove(name).is_some() {
+            self.push_effect(Effect::SaveScreens);
+            return true;
+        }
+        let saved = self.screens.named(name).is_some_and(|e| e.saved);
         let removed = self.screens.remove(name);
+        if saved {
+            self.push_effect(Effect::SaveScreens);
+        }
         self.leave_missing_screen();
         removed
     }
@@ -325,7 +649,7 @@ impl App {
     pub fn alert(&mut self, beep: bool, now_ms: u64) {
         self.wake(now_ms);
         if !self.calibrating() {
-            self.set_view(ViewId::Home, now_ms);
+            self.set_view(self.home_view(), now_ms);
         }
         if beep {
             self.effects.push(Effect::Beep(Beep::Notice));
@@ -428,7 +752,7 @@ impl App {
                 }
                 Action::Next => self.step_view(true, now),
                 Action::Previous => self.step_view(false, now),
-                Action::Home => self.set_view(ViewId::Home, now),
+                Action::Home => self.set_view(self.home_view(), now),
                 Action::Menu | Action::LongPress(_) | Action::Tap(_) | Action::Refresh => {}
             },
         }
@@ -455,6 +779,13 @@ impl App {
     /// rotation.
     pub fn tick(&mut self, env: &Env) {
         let now = env.now_ms;
+        self.update_system(env);
+        // A page switched off (or a screen gone) is left for the first
+        // page there is.
+        let (pages, current) = self.layout().pages(self);
+        if !pages.contains(&current) {
+            self.view = self.home_view();
+        }
         self.feed.expire(now);
         self.screens.expire(now);
         self.leave_missing_screen();
@@ -462,12 +793,16 @@ impl App {
             self.weather = None;
         }
         self.night_now = self.settings.is_night(env.local.as_ref());
-        self.night_dim = self.night_now && now >= self.night_wake_until_ms;
+        // Sleep and night dimming switch a backlight; a screen without one
+        // (e-paper) keeps showing, and its buttons always act.
+        let lit = self.profile.backlight;
+        self.night_dim = lit && self.night_now && now >= self.night_wake_until_ms;
         if !matches!(env.net, NetState::Setup { .. }) {
             self.setup_dismissed = false;
         }
 
-        if !self.asleep
+        if lit
+            && !self.asleep
             && self.settings.sleep_secs > 0
             && now.saturating_sub(self.last_activity_ms)
                 >= u64::from(self.settings.sleep_secs) * 1000
@@ -505,7 +840,8 @@ impl App {
         self.last_switch_ms = now;
     }
 
-    /// `rotate_views` resolved to existing views, without repeats.
+    /// `rotate_views` resolved to existing views, without repeats. The
+    /// info page is only ever shown on request.
     fn rotation_order(&self) -> Vec<ViewId> {
         let mut order = Vec::new();
         for name in &self.settings.rotate_views {
@@ -519,7 +855,7 @@ impl App {
                 self.view_by_name(name).into_iter().collect::<Vec<_>>()
             };
             for v in views {
-                if !order.contains(&v) {
+                if v != ViewId::Info && !self.is_hidden(v) && !order.contains(&v) {
                     order.push(v);
                 }
             }
@@ -678,7 +1014,7 @@ mod tests {
         assert_eq!(a.view(), ViewId::Forecast, "vertical swipes do nothing");
         swipe(&mut a, 2_000, (100, 160), (400, 160));
         swipe(&mut a, 3_000, (100, 160), (400, 160));
-        assert_eq!(a.view(), ViewId::Calendar, "wraps around");
+        assert_eq!(a.view(), ViewId::Info, "wraps around to the info page");
     }
 
     #[test]
@@ -690,6 +1026,69 @@ mod tests {
         assert_eq!(a.view(), ViewId::Home, "the wake-up press did nothing else");
         a.act(Action::Next, &env_at(2_000, 12));
         assert_eq!(a.view(), ViewId::Forecast);
+    }
+
+    #[test]
+    fn the_info_page_is_last_and_never_rotated() {
+        let mut a = rotating(&["home", "info"]);
+        assert_eq!(a.nav_order().last(), Some(&ViewId::Info));
+        assert_eq!(a.rotation_order(), [ViewId::Home]);
+        a.set_view(ViewId::Calendar, 0);
+        a.act(Action::Next, &env_at(1_000, 12));
+        assert_eq!(a.view(), ViewId::Info, "reached by stepping");
+        a.tick(&Env {
+            now_ms: 5_000,
+            rssi: Some(-80),
+            ..Env::default()
+        });
+        let info = a.entry(ViewId::Info).unwrap();
+        assert_eq!(info.screen.title, "herald");
+        assert!(a.set_value("sys.ip", None).is_err(), "the device's own");
+    }
+
+    #[test]
+    fn built_in_pages_can_be_switched_off() {
+        let settings = Settings {
+            hidden: vec!["home".into(), "calendar".into()],
+            ..Settings::default()
+        };
+        settings.validate().unwrap();
+        let mut a = App::new(Profile::FREENOVE_35, settings, None);
+        assert_eq!(a.nav_order(), [ViewId::Forecast, ViewId::Info]);
+        a.tick(&env_at(0, 12));
+        assert_eq!(a.view(), ViewId::Forecast, "starts on the first page left");
+        a.act(Action::Home, &env_at(1_000, 12));
+        assert_eq!(a.view(), ViewId::Forecast, "home leads there too");
+
+        let mut paper = App::new(
+            Profile::RETERMINAL_E1001,
+            Settings {
+                hidden: vec!["home".into()],
+                ..Settings::default()
+            },
+            None,
+        );
+        paper.tick(&env_at(0, 12));
+        assert_eq!(paper.view(), ViewId::Info, "nothing else left");
+        let bad = Settings {
+            hidden: vec!["info".into()],
+            ..Settings::default()
+        };
+        bad.validate().unwrap_err();
+    }
+
+    #[test]
+    fn only_a_backlight_goes_to_sleep() {
+        let idle = Env {
+            now_ms: 3_600_000,
+            ..Env::default()
+        };
+        let mut paper = App::new(Profile::CROWPANEL_579, Settings::default(), None);
+        paper.tick(&idle);
+        assert!(!paper.is_asleep(), "e-paper has no backlight to switch off");
+        let mut tft = App::new(Profile::FREENOVE_35, Settings::default(), None);
+        tft.tick(&idle);
+        assert!(tft.is_asleep());
     }
 
     #[test]

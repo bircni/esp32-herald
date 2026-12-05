@@ -1,8 +1,11 @@
-//! The wide layout, for e-paper used in landscape (792x272).
+//! The wide layout, for e-paper used in landscape (792x272, 800x480).
 //!
 //! The dashboard has three columns: clock, date and the current weather on
 //! the left, the next hours and days in the middle, the feed on the right.
 //! Custom screens are further pages with their widgets side by side.
+//!
+//! The left and middle columns are laid out for 272 pixels and centred on
+//! taller screens; the feed and the custom screens use the whole height.
 
 use embedded_graphics::prelude::*;
 
@@ -13,150 +16,192 @@ use crate::{
     i18n::{Language, Text},
     model::{Env, NetState, ViewId},
     theme::Theme,
-    views::{custom, icons},
+    views::{custom, icons, qr},
     weather::{Weather, deg},
 };
 
-/// Size in pixels.
-pub const W: i32 = 792;
-pub const H: i32 = 272;
-
-const LEFT: Col = Col { x: 0, w: 264 };
-const MIDDLE: Col = Col { x: 264, w: 264 };
-const RIGHT: Col = Col { x: 528, w: 264 };
-const DOTS_Y: i32 = 263;
-/// The lines across the left and middle columns, in the middle of the
-/// screen.
-const LINE_Y: i32 = H / 2 - 1;
+/// The height the left and middle columns are laid out for.
+const BASE_H: i32 = 272;
 /// Space between the forecast's line and the hours above, the days below.
 const GAP: i32 = 14;
 
-pub(crate) fn paint(app: &App, c: &mut Canvas<'_>, env: &Env, t: &Theme) {
+/// Where things go on a screen of one size.
+struct Grid {
+    w: i32,
+    h: i32,
+    /// How far the left and middle columns move down to be centred.
+    dy: i32,
+    left: Col,
+    middle: Col,
+    right: Col,
+}
+
+impl Grid {
+    fn new(size: Size) -> Self {
+        let (w, h) = (size.width as i32, size.height as i32);
+        // Three columns; the feed on the right takes what does not divide.
+        let third = w / 3;
+        Self {
+            w,
+            h,
+            dy: (h - BASE_H).max(0) / 2,
+            left: Col { x: 0, w: third },
+            middle: Col { x: third, w: third },
+            right: Col {
+                x: 2 * third,
+                w: w - 2 * third,
+            },
+        }
+    }
+
+    /// The page dots' row, at the very bottom.
+    const fn dots_y(&self) -> i32 {
+        self.h - 9
+    }
+
+    /// The lines across the left and middle columns, in the middle of the
+    /// screen.
+    const fn line_y(&self) -> i32 {
+        self.h / 2 - 1
+    }
+}
+
+pub(crate) fn paint(app: &App, c: &mut Canvas<'_>, env: &Env, t: &Theme, size: Size) {
+    let g = Grid::new(size);
     if app.showing(env) == Showing::WifiSetup {
-        paint_setup(c, env, app.lang(), t);
+        paint_setup(c, env, app.lang(), t, &g);
         return;
     }
-    match paper::page(app) {
-        ViewId::Screen(slot) => {
-            if let Some(entry) = app.screens.get(slot) {
-                let area = custom::Area {
-                    width: W,
-                    bottom: DOTS_Y - 10,
-                    portrait: false,
-                    outlined: true,
-                };
-                custom::paint_entry(app, entry, c, env, t, area);
-            }
-            paper::paint_dots(app, c, t, (W / 2, DOTS_Y));
+    let page = paper::page(app);
+    match (page, app.entry(page)) {
+        // Custom screens, the info page and edited built-in pages.
+        (_, Some(entry)) => {
+            let area = custom::Area {
+                width: g.w,
+                bottom: g.dots_y() - 10,
+                portrait: false,
+                outlined: true,
+            };
+            custom::paint_entry(app, entry, c, env, t, area);
+            paper::paint_dots(app, c, t, (g.w / 2, g.dots_y()));
         }
-        ViewId::Home | ViewId::Forecast | ViewId::Calendar => {
-            paint_dashboard(app, c, env, t);
-            paper::paint_dots(app, c, t, (MIDDLE.x + MIDDLE.w / 2, DOTS_Y));
+        (ViewId::Screen(_) | ViewId::Info, None) => {
+            paper::paint_dots(app, c, t, (g.w / 2, g.dots_y()));
+        }
+        (ViewId::Home | ViewId::Forecast | ViewId::Calendar, None) => {
+            paint_dashboard(app, c, env, t, &g);
+            let mid = g.middle.x + g.middle.w / 2;
+            paper::paint_dots(app, c, t, (mid, g.dots_y()));
         }
     }
 }
 
-/// A line down between two columns, from `top` to near the bottom.
-fn divider(c: &mut Canvas<'_>, x: i32, top: i32, t: &Theme) {
-    gfx::fill(c, gfx::rect(x - 1, top, 2, (H - 16 - top) as u32), t.fg);
+/// A line down between two columns, from `top` to `bottom`.
+fn divider(c: &mut Canvas<'_>, x: i32, (top, bottom): (i32, i32), t: &Theme) {
+    gfx::fill(c, gfx::rect(x - 1, top, 2, (bottom - top) as u32), t.fg);
 }
 
-fn paint_dashboard(app: &App, c: &mut Canvas<'_>, env: &Env, t: &Theme) {
+fn paint_dashboard(app: &App, c: &mut Canvas<'_>, env: &Env, t: &Theme, g: &Grid) {
+    let (left, middle, dy) = (g.left, g.middle, g.dy);
     // Clock and date centred above the middle line, the weather below it.
-    center(c, LEFT, Font::Clock, &paper::time_text(env), 50, t.fg);
+    center(c, left, Font::Clock, &paper::time_text(env), 50 + dy, t.fg);
     center(
         c,
-        LEFT,
+        left,
         Font::Big,
         &paper::date_text(env, true, app.lang()),
-        112,
+        112 + dy,
         t.fg,
     );
-    rule(c, LEFT, LINE_Y, t);
-    divider(c, MIDDLE.x, 16, t);
-    divider(c, RIGHT.x, 16, t);
+    let line_y = g.line_y();
+    rule(c, left, line_y, t);
+    divider(c, middle.x, (16, g.h - 16), t);
+    divider(c, g.right.x, (16, g.h - 16), t);
 
     if let Some(w) = &app.weather {
-        paint_now(c, w, app.lang(), t);
+        paint_now(c, w, app.lang(), t, g);
         // The line between hours and days sits in the middle of the
         // screen, both at the same distance from it. Hours take 96 pixels
         // from their top (time to rain), days 74 from 6 below theirs.
         let upcoming = w.upcoming(env.local.as_ref());
         if w.days.is_empty() {
-            paper::paint_hours(c, MIDDLE, LINE_Y - 48, upcoming, t);
+            paper::paint_hours(c, middle, line_y - 48, upcoming, t);
         } else {
-            paper::paint_hours(c, MIDDLE, LINE_Y - GAP - 96, upcoming, t);
-            paper::paint_days(c, MIDDLE, LINE_Y + 2 + GAP - 6, (w, app.lang()), t);
-            rule(c, MIDDLE, LINE_Y, t);
+            paper::paint_hours(c, middle, line_y - GAP - 96, upcoming, t);
+            paper::paint_days(c, middle, line_y + 2 + GAP - 6, (w, app.lang()), t);
+            rule(c, middle, line_y, t);
         }
     } else {
         let lang = app.lang();
-        center(
-            c,
-            LEFT,
-            Font::Medium,
-            lang.text(Text::NoWeatherYet),
-            210,
-            t.fg,
-        );
-        center(
-            c,
-            MIDDLE,
-            Font::Medium,
-            lang.text(Text::NoForecastYet),
-            120,
-            t.fg,
-        );
+        let no_weather = lang.text(Text::NoWeatherYet);
+        center(c, left, Font::Medium, no_weather, 210 + dy, t.fg);
+        let no_forecast = lang.text(Text::NoForecastYet);
+        center(c, middle, Font::Medium, no_forecast, 120 + dy, t.fg);
     }
-    paper::paint_feed(app, c, env, t, RIGHT, (8, H - 8));
+    paper::paint_feed(app, c, env, t, g.right, (8, g.h - 8));
 }
 
 /// Current weather, below the date.
-fn paint_now(c: &mut Canvas<'_>, w: &Weather, lang: Language, t: &Theme) {
-    icons::weather(c, Point::new(54, 183), 56, w.condition, w.is_day, 1.6, t.fg);
+fn paint_now(c: &mut Canvas<'_>, w: &Weather, lang: Language, t: &Theme, g: &Grid) {
+    let at = |x, y| Point::new(g.left.x + x, y + g.dy);
+    icons::weather(c, at(54, 183), 56, w.condition, w.is_day, 1.6, t.fg);
     gfx::text(
         c,
         Font::Huge,
         &deg(w.temp_c),
-        Point::new(98, 180),
+        at(98, 180),
         Align::Left,
         t.fg,
     );
     let range = format!("{} / {}", deg(w.min_c), deg(w.max_c));
-    gfx::text(
-        c,
-        Font::Body,
-        &range,
-        Point::new(100, 218),
-        Align::Left,
-        t.fg,
-    );
-    center(
-        c,
-        LEFT,
-        Font::Medium,
-        lang.condition(w.condition),
-        246,
-        t.fg,
-    );
+    gfx::text(c, Font::Body, &range, at(100, 218), Align::Left, t.fg);
+    let condition = lang.condition(w.condition);
+    center(c, g.left, Font::Medium, condition, 246 + g.dy, t.fg);
 }
 
-fn paint_setup(c: &mut Canvas<'_>, env: &Env, lang: Language, t: &Theme) {
+/// Three columns: a QR code that joins the setup network, the network to
+/// join by hand, and the page to open.
+fn paint_setup(c: &mut Canvas<'_>, env: &Env, lang: Language, t: &Theme, g: &Grid) {
     let NetState::Setup { ssid, password, ip } = &env.net else {
         return;
     };
-    let all = Col { x: 0, w: W };
-    let (join, open) = (Col { x: 0, w: W / 2 }, Col { x: W / 2, w: W / 2 });
+    let (w, dy) = (g.w, g.dy);
+    let all = Col { x: 0, w };
+    let (scan, join, open) = (g.left, g.middle, g.right);
     let say = |id| lang.text(id);
-    center(c, all, Font::Large, say(Text::WifiSetup), 34, t.fg);
-    rule(c, all, 62, t);
-    center(c, join, Font::Body, say(Text::JoinNetwork), 104, t.fg);
-    center(c, join, Font::Large, ssid, 140, t.fg);
-    center(c, join, Font::Body, say(Text::Password), 186, t.fg);
-    center(c, join, Font::Large, password, 220, t.fg);
-    center(c, open, Font::Body, say(Text::OpenInBrowser), 104, t.fg);
-    center(c, open, Font::Bold, &format!("http://{ip}"), 140, t.fg);
-    center(c, open, Font::Body, say(Text::EnterHomeWifi), 186, t.fg);
-    center(c, open, Font::Body, say(Text::Band), 212, t.fg);
-    divider(c, W / 2, 80, t);
+    center(c, all, Font::Large, say(Text::WifiSetup), 34 + dy, t.fg);
+    rule(c, all, 62 + dy, t);
+
+    let qr_at = Point::new(scan.x + scan.w / 2, 154 + dy);
+    let side = qr::paint(c, &qr::wifi_text(ssid, password), qr_at, 164);
+    if side > 0 {
+        center(c, scan, Font::Body, say(Text::ScanToJoin), 252 + dy, t.fg);
+    }
+
+    center(c, join, Font::Body, say(Text::JoinNetwork), 104 + dy, t.fg);
+    center(c, join, Font::Large, ssid, 140 + dy, t.fg);
+    center(c, join, Font::Body, say(Text::Password), 186 + dy, t.fg);
+    center(c, join, Font::Large, password, 220 + dy, t.fg);
+    let url = format!("http://{ip}");
+    center(
+        c,
+        open,
+        Font::Body,
+        say(Text::OpenInBrowser),
+        104 + dy,
+        t.fg,
+    );
+    center(c, open, Font::Bold, &url, 140 + dy, t.fg);
+    center(
+        c,
+        open,
+        Font::Body,
+        say(Text::EnterHomeWifi),
+        186 + dy,
+        t.fg,
+    );
+    center(c, open, Font::Body, say(Text::Band), 212 + dy, t.fg);
+    for x in [join.x, open.x] {
+        divider(c, x, (80 + dy, g.h - 16 - dy), t);
+    }
 }

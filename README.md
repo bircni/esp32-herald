@@ -31,8 +31,14 @@ landscape (chosen on the web app's Display page) it is three columns:
 - **Feed** of short items over MQTT or HTTP, most urgent first, with colours,
   icons and how long each state has lasted.
 - **Weather and forecast** pushed from Home Assistant, plus a calendar view.
-- **Custom screens** from 11 widget types (values, gauges, charts, lists,
-  countdowns, …), sent as retained MQTT messages; they join the rotation.
+- **Screens you design** in the web app from 17 widget types (values,
+  gauges, charts, lists, countdowns, the forecast, the feed, a month, …),
+  in a grid, saved on the device. Placeholders like `{solar}` take values
+  sent over MQTT or bound to any topic (zigbee2mqtt, Home Assistant
+  statestream). The built-in pages can be edited too, and icons can be
+  your own.
+- **Info page** with the address, MQTT, battery and firmware, one button
+  press away.
 - **Web app** with a live mirror you can tap, a screen builder, settings,
   logs and firmware updates over WiFi.
 - **Night mode**, auto-rotation, a setup page that opens by itself on your
@@ -45,6 +51,7 @@ landscape (chosen on the web app's Display page) it is three columns:
 |---|---|---|---|
 | Freenove ESP32 Display 3.5" (FNK0103) | `freenove-35` | 480x320 colour TFT | touch |
 | Elecrow CrowPanel ESP32 5.79" E-Paper | `crowpanel-579` | 272x792 e-paper, upright or landscape | rotary switch, buttons |
+| Seeed reTerminal E1001 | `reterminal-e1001` | 800x480 7.5" e-paper, landscape | buttons |
 
 Another board is one small crate with its pins and drivers; see
 [Adding a board](docs/adding-a-board.md).

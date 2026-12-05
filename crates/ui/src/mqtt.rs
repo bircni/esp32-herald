@@ -13,11 +13,13 @@
 //! | Topic                       | Payload                              |
 //! |-----------------------------|--------------------------------------|
 //! | `<prefix>/data/item/<id>`   | item JSON as for HTTP; empty removes |
+//! | `<prefix>/data/value/<key>` | a value for screens' placeholders, see [`crate::values`]; empty removes |
 //! | `<prefix>/data/screen/<name>` | custom screen JSON; empty removes  |
 //! | `<prefix>/data/weather`     | weather JSON, see [`crate::weather::Pushed`]; empty removes |
 //! | `<prefix>/cmd/clear`        | anything: empties the feed           |
 //! | `<prefix>/cmd/screen`       | `home` or `{"screen":"home"}`: what to show |
 //! | `<prefix>/cmd/settings`     | any subset of the settings           |
+//! | any bound topic             | fills the values bound to it (setting `bindings`) |
 //!
 //! Whatever arrives is shown; the device does not care whether the broker
 //! kept a message (retained) or it was just sent. An empty payload is how
@@ -26,7 +28,8 @@
 //!
 //! From the device, under `<prefix>/state/`: `status` (`online`,
 //! or `offline` as last will; the only retained one), `state`, `settings`
-//! and `screen` (each published when it changes), `error` (why a message
+//! `screen` and `values` (each published when it changes; `values` names
+//! every key the screens use and whether it has a value), `error` (why a message
 //! was rejected, see [`error_payload`]) and `log` (warnings and errors).
 
 use serde::Deserialize;
@@ -54,6 +57,8 @@ pub struct Config {
     /// Only for clearing the retained status of older versions, which
     /// published under `<prefix>/state/<hostname>/`.
     pub hostname: String,
+    /// Other topics that feed values (see [`crate::values::Binding`]).
+    pub bound: Vec<String>,
 }
 
 impl Config {
@@ -66,6 +71,13 @@ impl Config {
             password: s.mqtt_password.clone(),
             prefix: s.mqtt_prefix.clone(),
             hostname: s.hostname.clone(),
+            bound: s
+                .bindings
+                .values()
+                .map(|b| b.topic.clone())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect(),
         })
     }
 
@@ -75,14 +87,18 @@ impl Config {
     }
 
     #[must_use]
-    pub fn subscriptions(&self) -> [String; 4] {
+    pub fn subscriptions(&self) -> Vec<String> {
         let p = &self.prefix;
         [
             format!("{p}/data/item/+"),
+            format!("{p}/data/value/+"),
             format!("{p}/data/screen/+"),
             format!("{p}/data/weather"),
             format!("{p}/cmd/+"),
         ]
+        .into_iter()
+        .chain(self.bound.iter().cloned())
+        .collect()
     }
 
     /// One of this device's own topics.
@@ -164,6 +180,17 @@ impl Transport for Mqtt {
         if msg.payload.len() > MAX_PAYLOAD {
             return Err(reject(413, "payload too large"));
         }
+        if app
+            .settings()
+            .bindings
+            .values()
+            .any(|b| b.topic == msg.topic)
+        {
+            return Ok(Command::Bound {
+                topic: msg.topic.to_owned(),
+                payload: msg.payload.to_vec(),
+            });
+        }
         let topic = msg
             .topic
             .strip_prefix(self.prefix.as_str())
@@ -188,18 +215,28 @@ impl Transport for Mqtt {
                 item: parse_item(msg.payload)?,
             });
         }
+        if let Some(key) = topic.strip_prefix("data/value/") {
+            let reading = if blank {
+                None
+            } else {
+                Some(crate::values::parse_reading(msg.payload).map_err(|e| reject(400, e))?)
+            };
+            return Ok(Command::SetValue {
+                key: key.into(),
+                reading,
+            });
+        }
         if let Some(name) = topic.strip_prefix("data/screen/") {
             return Ok(if blank {
                 Command::DeleteScreen {
                     name: name.into(),
-                    publish: false,
+                    save: false,
                 }
             } else {
                 Command::PutScreen {
                     name: name.into(),
-                    screen: parse_json(msg.payload)?,
-                    // Already on the broker.
-                    publish: false,
+                    screen: parse_json::<Value>(msg.payload)?,
+                    save: false,
                 }
             });
         }
@@ -258,10 +295,12 @@ pub enum Report {
     Settings,
     /// The name of the view or custom screen on the display.
     Screen,
+    /// Every key the screens use, and whether it has a value.
+    Values,
 }
 
 impl Report {
-    pub const ALL: [Self; 3] = [Self::State, Self::Settings, Self::Screen];
+    pub const ALL: [Self; 4] = [Self::State, Self::Settings, Self::Screen, Self::Values];
 
     #[must_use]
     pub const fn name(self) -> &'static str {
@@ -269,6 +308,7 @@ impl Report {
             Self::State => "state",
             Self::Settings => "settings",
             Self::Screen => "screen",
+            Self::Values => "values",
         }
     }
 
@@ -294,6 +334,8 @@ impl Report {
                     "items": app.feed().len(),
                     "weather": app.weather().is_some(),
                     "firmware_slot": env.firmware_slot,
+                    // Percent, or null on boards without a battery.
+                    "battery": env.battery.map(|b| b.percent),
                 })
                 .to_string()
             }
@@ -306,6 +348,18 @@ impl Report {
                 settings.to_string()
             }
             Self::Screen => app.view_name(app.view()),
+            Self::Values => {
+                let values = app.values();
+                app.screens()
+                    .keys()
+                    .into_iter()
+                    .map(|k| {
+                        let set = values.get(&k).is_some();
+                        (k, Value::Bool(set))
+                    })
+                    .collect::<Value>()
+                    .to_string()
+            }
         }
     }
 }
@@ -471,6 +525,64 @@ mod tests {
     }
 
     #[test]
+    fn bound_topics_fill_values() {
+        let mut a = app();
+        let patch = r#"{"mqtt_host":"broker","bindings":{
+            "power":{"topic":"zigbee2mqtt/plug","field":"power"},
+            "plug":{"topic":"zigbee2mqtt/plug","field":"state"},
+            "outside":{"topic":"ha/sensor/outside/state"}}}"#;
+        send(&mut a, 0, "home/herald/cmd/settings", patch).unwrap();
+        let config = Config::from_settings(a.settings()).unwrap();
+        let subs = config.subscriptions();
+        assert!(subs.contains(&"zigbee2mqtt/plug".to_owned()));
+        assert_eq!(
+            subs.len(),
+            7,
+            "the usual five and two bound topics, once each"
+        );
+
+        send(
+            &mut a,
+            0,
+            "zigbee2mqtt/plug",
+            r#"{"power":41.5,"state":"ON"}"#,
+        )
+        .unwrap();
+        send(&mut a, 0, "ha/sensor/outside/state", "6.5").unwrap();
+        let value = |a: &App, k: &str| a.values().get(k).map(|r| r.value.clone());
+        assert_eq!(value(&a, "power"), Some(serde_json::json!(41.5)));
+        assert_eq!(value(&a, "plug"), Some(serde_json::json!("ON")));
+        assert_eq!(value(&a, "outside"), Some(serde_json::json!(6.5)));
+        let err = send(&mut a, 0, "zigbee2mqtt/plug", r#"{"other":1}"#).unwrap_err();
+        assert!(err.message.contains("no field"), "{}", err.message);
+        send(&mut a, 0, "ha/sensor/outside/state", "").unwrap();
+        assert_eq!(value(&a, "outside"), None, "empty removes");
+
+        let bad = r#"{"bindings":{"x":{"topic":"a/#"}}}"#;
+        send(&mut a, 0, "home/herald/cmd/settings", bad).unwrap_err();
+        let bad = r#"{"bindings":{"sys.ip":{"topic":"a/b"}}}"#;
+        send(&mut a, 0, "home/herald/cmd/settings", bad).unwrap_err();
+    }
+
+    #[test]
+    fn values_fill_screens_and_are_reported() {
+        let mut a = app();
+        let screen = r#"{"widgets":[{"type":"value","label":"Solar","value":"{solar}"}]}"#;
+        send(&mut a, 0, "home/herald/data/screen/power", screen).unwrap();
+        let env = Env::default();
+        assert_eq!(Report::Values.payload(&a, &env), r#"{"solar":false}"#);
+        send(&mut a, 0, "home/herald/data/value/solar", "3.2").unwrap();
+        assert_eq!(Report::Values.payload(&a, &env), r#"{"solar":true}"#);
+        let slot = a.screens().slot("power").unwrap();
+        let shown = &a.screens().get(slot).unwrap().screen.widgets[0];
+        assert!(matches!(shown, crate::screen::Widget::Value { value, .. } if value == "3.2"));
+        send(&mut a, 0, "home/herald/data/value/solar", "").unwrap();
+        assert_eq!(Report::Values.payload(&a, &env), r#"{"solar":false}"#);
+        let err = send(&mut a, 0, "home/herald/data/value/Bad", "1").unwrap_err();
+        assert_eq!(err.status, 400);
+    }
+
+    #[test]
     fn settings_by_topic_ignore_the_http_token() {
         let mut a = app();
         send(
@@ -583,6 +695,7 @@ mod tests {
             c.subscriptions(),
             [
                 "herald/data/item/+",
+                "herald/data/value/+",
                 "herald/data/screen/+",
                 "herald/data/weather",
                 "herald/cmd/+",
@@ -627,7 +740,11 @@ mod tests {
         assert_eq!(due[1].1, "forecast");
 
         reporter.reset();
-        assert_eq!(reporter.due(&a, &env).len(), 3, "again after reconnecting");
+        assert_eq!(
+            reporter.due(&a, &env).len(),
+            Report::ALL.len(),
+            "again after reconnecting"
+        );
     }
 
     #[test]

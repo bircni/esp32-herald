@@ -19,6 +19,7 @@ esp_idf_sdkconfig_defaults = ["sdkconfig.defaults", "boards/crowpanel-579/sdkcon
 
 [dependencies]
 herald-esp.workspace = true
+herald-epaper.workspace = true
 ui.workspace = true
 log.workspace = true
 anyhow.workspace = true

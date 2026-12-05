@@ -1,6 +1,6 @@
 # MQTT and HTTP
 
-How other systems talk to Herald: MQTT topics, feed items, weather, the HTTP API and the Claude Code hook.
+How other systems talk to Herald: MQTT topics, feed items, values for screens, weather, the HTTP API and the Claude Code hook.
 
 ## MQTT
 
@@ -20,7 +20,8 @@ Data, usually sent retained so the broker hands it over again after a restart:
 |---|---|---|
 | `<prefix>/data/item/<id>` | item JSON, or plain text | Adds or replaces the item |
 | `<prefix>/data/item/<id>` | empty | Removes the item, if there is one |
-| `<prefix>/data/screen/<name>` | screen JSON | Adds or replaces a custom screen; empty removes it |
+| `<prefix>/data/value/<key>` | a number, text, a list of numbers, or `{"value":…,"unit":…}` | Sets a value that screens show through placeholders; empty removes it. See [Values](#values-and-placeholders) |
+| `<prefix>/data/screen/<name>` | screen JSON | Adds or replaces a pushed screen (kept in RAM); empty removes it. A screen saved on the device cannot be replaced this way |
 | `<prefix>/data/weather` | weather JSON, see [Weather](#weather) | Replaces the weather; empty removes it |
 
 Commands, sent without retain:
@@ -47,16 +48,53 @@ The display publishes under `<prefix>/state/`:
 - `settings`: the settings without the token and MQTT password; when they
   change.
 - `screen`: the name of the view or screen on the display; when it switches.
+- `values`: every key the screens use and whether it has a value, e.g.
+  `{"solar":true,"outside":false}`; when that changes.
+- `state` also carries `"battery"`: the charge in percent on boards that
+  measure it (the reTerminal E1001), else `null`.
 - `error`: when a message is rejected, `{topic, status, error, payload}`, so
   the sender can see why (`mosquitto_sub -t '<prefix>/state/error'`).
 - `log`: the device's warnings and errors.
 
-Nothing is published on a timer. After connecting, `state`, `settings` and
-`screen` go out once. Older versions used `<prefix>/state`,
+Nothing is published on a timer. After connecting, `state`, `settings`,
+`screen` and `values` go out once. Older versions used `<prefix>/state`,
 `<prefix>/status` and `<prefix>/state/<hostname>/status`; the device clears
 them on connecting.
 
 The HTTP token does not apply to MQTT; the broker's login does.
+
+### Values and placeholders
+
+A screen says where a reading goes; a sender publishes only the reading.
+Any text in a screen may hold `{key}` or `{key:.N}` (N decimals); a field
+that is one placeholder may also stand for a number or a chart's list.
+Until a value arrives the screen shows `-`.
+
+```sh
+mosquitto_pub -h broker.lan -r -t herald/data/value/solar -m 3.247
+mosquitto_pub -h broker.lan -r -t herald/data/value/outside -m '{"value": 6.5, "unit": "°C"}'
+mosquitto_pub -h broker.lan -r -t herald/data/value/today -m '[0, 0.4, 1.8, 3.2]'
+```
+
+Keys are up to 24 of `a-z 0-9 _ - .`. Values live in RAM, so publish them
+retained; the device never writes them to flash. Keys starting `sys.` are
+the device's own and can be used in any screen: `sys.hostname`, `sys.ip`,
+`sys.wifi` (good, fair, weak), `sys.mqtt`, `sys.topic`, `sys.battery`,
+`sys.version`, `sys.board`, `sys.language`, `sys.theme`.
+
+**Bindings** feed a value from any other topic, optionally from one field
+of the JSON published there (`.` steps into objects and lists), so Home
+Assistant's statestream, zigbee2mqtt or Tasmota need no automation. They
+are part of the settings (web app: Screens, Values):
+
+```json
+{"bindings": {
+  "power": {"topic": "zigbee2mqtt/plug", "field": "power"},
+  "outside": {"topic": "homeassistant/sensor/outside_temperature/state"}}}
+```
+
+Up to 32 bindings, without `+` or `#`; the device subscribes to each topic
+once and resubscribes when they change.
 
 ### Feed items
 
@@ -177,8 +215,13 @@ Errors come back as `{"error": "..."}`.
 | `GET`, `PUT /api/settings` | any subset of the settings | Reads, or validates and saves |
 | `PUT`, `DELETE /api/items/<id>` | item JSON or plain text | Adds/replaces, or removes an item |
 | `GET`, `DELETE /api/items` | | The feed, or empties it |
-| `GET /api/screens` | | All custom screens by name |
-| `PUT`, `DELETE /api/screens/<name>` | screen JSON | Adds/replaces or removes a screen, also on MQTT (retained) |
+| `GET /api/screens` | | All screens by name, as sent (placeholders included), and edited built-in pages |
+| `PUT`, `DELETE /api/screens/<name>` | screen JSON | Saves a screen on the device (reply: bytes used of 10 KB), or removes it. `home`, `forecast`, `calendar` edit those pages; deleting them restores the page |
+| `GET /api/defaults` | | Each built-in page as a screen for this display, and whether it was edited |
+| `GET /api/values` | | All values, and keys screens use without a value (`null`) |
+| `PUT`, `DELETE /api/values/<key>` | as on MQTT | Sets or removes a value |
+| `GET /api/icons` | | Uploaded icons |
+| `PUT`, `DELETE /api/icons/<name>` | `{"w","h","bits"}` | Saves or removes an icon of your own |
 | `PUT`, `DELETE /api/weather` | weather JSON | Replaces or removes the weather |
 | `POST /api/view` | `{"view":"home"}` | Shows a view or screen and wakes the display |
 | `POST /api/tap`, `/api/swipe` | `{"x","y","long"}`, `{"dir"}` | A gesture as if made on the screen |

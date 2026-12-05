@@ -184,6 +184,9 @@ impl Transport for Http {
             ("GET", "/api/items") => Ok(Command::GetItems),
             ("DELETE", "/api/items") => Ok(Command::ClearItems),
             ("GET", "/api/screens") => Ok(Command::GetScreens),
+            ("GET", "/api/values") => Ok(Command::GetValues),
+            ("GET", "/api/defaults") => Ok(Command::GetDefaults),
+            ("GET", "/api/icons") => Ok(Command::GetIcons),
             ("GET", "/api/log") => Ok(Command::GetLog),
             ("POST", "/api/restart") => Ok(Command::Restart),
             ("POST", OTA_PATH) => Err(reject(
@@ -232,16 +235,42 @@ impl Transport for Http {
             (
                 _,
                 "/api/settings" | "/api/items" | "/api/view" | "/api/wifi" | "/api/state"
-                | "/api/tap" | "/api/swipe" | "/api/weather" | "/api/screens" | "/api/log"
-                | "/api/restart" | "/api/display" | OTA_PATH,
+                | "/api/tap" | "/api/swipe" | "/api/weather" | "/api/screens" | "/api/values"
+                | "/api/defaults" | "/api/log" | "/api/restart" | "/api/display" | OTA_PATH,
             ) => Err(reject(405, "method not allowed")),
             _ => Err(reject(404, "not found")),
         }
     }
 }
 
-/// Routes with a name in the path: `/api/items/<id>`, `/api/screens/<name>`.
+/// Routes with a name in the path: `/api/items/<id>`, `/api/values/<key>`,
+/// `/api/screens/<name>`.
 fn decode_resource(req: &Request<'_>, path: &str) -> Option<Result<Command, Rejection>> {
+    if let Some(name) = path.strip_prefix("/api/icons/") {
+        return Some(match req.method {
+            "PUT" | "POST" => parse_json(req.body).map(|icon| Command::PutIcon {
+                name: name.into(),
+                icon,
+            }),
+            "DELETE" => Ok(Command::DeleteIcon(name.into())),
+            _ => Err(reject(405, "method not allowed")),
+        });
+    }
+    if let Some(key) = path.strip_prefix("/api/values/") {
+        return Some(match req.method {
+            "PUT" | "POST" => crate::values::parse_reading(req.body)
+                .map_err(|e| reject(400, e))
+                .map(|reading| Command::SetValue {
+                    key: key.into(),
+                    reading: Some(reading),
+                }),
+            "DELETE" => Ok(Command::SetValue {
+                key: key.into(),
+                reading: None,
+            }),
+            _ => Err(reject(405, "method not allowed")),
+        });
+    }
     if let Some(id) = path.strip_prefix("/api/items/") {
         return Some(match req.method {
             "PUT" | "POST" => check_item_id(id).and_then(|()| {
@@ -259,11 +288,11 @@ fn decode_resource(req: &Request<'_>, path: &str) -> Option<Result<Command, Reje
         "PUT" | "POST" => parse_json(req.body).map(|screen| Command::PutScreen {
             name: name.into(),
             screen,
-            publish: true,
+            save: true,
         }),
         "DELETE" => Ok(Command::DeleteScreen {
             name: name.into(),
-            publish: true,
+            save: true,
         }),
         _ => Err(reject(405, "method not allowed")),
     })
@@ -494,14 +523,175 @@ mod tests {
     }
 
     #[test]
-    fn screens_over_http_are_published_retained() {
+    fn saving_takes_over_pushed_screens_and_keeps_to_the_budget() {
+        use crate::mqtt::{Config, Message};
+        let mut a = app();
+        let settings = crate::Settings {
+            mqtt_host: "broker".into(),
+            ..crate::Settings::default()
+        };
+        let mqtt = Config::from_settings(&settings).unwrap().transport();
+        let push = |a: &mut App, body: &str| {
+            let msg = Message {
+                topic: "herald/data/screen/air",
+                payload: body.as_bytes(),
+            };
+            crate::command::handle(&mqtt, a, &Env::default(), &msg)
+        };
+        let body = r#"{"widgets":[{"type":"value","value":"{co2}"}]}"#;
+        push(&mut a, body).unwrap();
+        assert!(a.screens().named("air").is_some_and(|e| !e.saved));
+        assert_eq!(call(&mut a, 0, "PUT", "/api/screens/air", body).0, 200);
+        assert_eq!(
+            a.take_effects(),
+            [
+                Effect::SaveScreens,
+                Effect::ClearPushedScreen { name: "air".into() }
+            ],
+            "taken over: saved, and the retained message cleared"
+        );
+        assert_eq!(push(&mut a, body).unwrap_err().status, 409);
+        push(&mut a, "").unwrap();
+        assert!(
+            a.screens().named("air").is_some(),
+            "the cleared retained message does not remove it"
+        );
+
+        let lifetime = r#"{"lifetime":60,"widgets":[{"type":"clock"}]}"#;
+        assert_eq!(call(&mut a, 0, "PUT", "/api/screens/temp", lifetime).0, 400);
+        let long = format!(
+            r#"{{"widgets":[{{"type":"text","text":"{}"}}]}}"#,
+            "x".repeat(120)
+        );
+        let mut status = 200;
+        for i in 0..7 {
+            status = call(&mut a, 0, "PUT", &format!("/api/screens/s{i}"), &long).0;
+        }
+        assert_eq!(status, 200, "seven short screens fit");
+        let huge = format!(
+            r#"{{"widgets":[{}]}}"#,
+            vec![format!(r#"{{"type":"text","text":"{}"}}"#, "x".repeat(120)); 6].join(",")
+        );
+        let big: Vec<u16> = (0..8)
+            .map(|i| call(&mut a, 0, "PUT", &format!("/api/screens/s{i}"), &huge).0)
+            .collect();
+        assert!(big.contains(&400), "the budget runs out: {big:?}");
+    }
+
+    #[test]
+    fn built_in_pages_can_be_edited_and_reset() {
+        use crate::{Profile, Settings, ViewId};
+        let mut a = App::new(Profile::RETERMINAL_E1001, Settings::default(), None);
+        let (_, defaults) = call(&mut a, 0, "GET", "/api/defaults", "");
+        assert_eq!(defaults["home"]["edited"], false);
+        assert_eq!(
+            defaults["home"]["default"]["grid"]["cols"], 3,
+            "the wide dashboard"
+        );
+        let pages = |a: &App| crate::layout::paper::pages(a).len();
+        assert_eq!(pages(&a), 2, "dashboard and info");
+
+        let forecast = defaults["forecast"]["default"].to_string();
+        assert_eq!(
+            call(&mut a, 0, "PUT", "/api/screens/forecast", &forecast).0,
+            200
+        );
+        assert!(a.entry(ViewId::Forecast).is_some());
+        assert_eq!(pages(&a), 3, "an edited forecast is a page of its own");
+        let (_, screens) = call(&mut a, 0, "GET", "/api/screens", "");
+        assert!(screens["forecast"]["widgets"].is_array());
+
+        let mut restarted = App::new(Profile::RETERMINAL_E1001, Settings::default(), None);
+        assert!(
+            restarted
+                .restore_screens(&a.saved_screens_json())
+                .is_empty()
+        );
+        assert!(
+            restarted.entry(ViewId::Forecast).is_some(),
+            "kept on the device"
+        );
+
+        assert_eq!(
+            call(&mut a, 0, "DELETE", "/api/screens/forecast", "").0,
+            200
+        );
+        assert!(
+            a.entry(ViewId::Forecast).is_none(),
+            "reset to the built-in page"
+        );
+        assert_eq!(pages(&a), 2);
+    }
+
+    #[test]
+    fn icons_can_be_uploaded_and_used() {
+        let mut a = app();
+        let smile = r#"{"w":8,"h":8,"bits":"3C42A581A599423C"}"#;
+        assert_eq!(call(&mut a, 0, "PUT", "/api/icons/smile", smile).0, 200);
+        assert_eq!(a.take_effects(), [Effect::SaveIcons]);
+        assert_eq!(
+            call(&mut a, 0, "PUT", "/api/icons/sun", smile).0,
+            400,
+            "built-in"
+        );
+        assert_eq!(call(&mut a, 0, "PUT", "/api/icons/x", r#"{"w":8}"#).0, 400);
+        let (_, icons) = call(&mut a, 0, "GET", "/api/icons", "");
+        assert_eq!(icons["smile"]["bits"], "3C42A581A599423C");
+        let screen = r#"{"widgets":[{"type":"icon","icon":"smile","label":"Mood"}]}"#;
+        assert_eq!(call(&mut a, 0, "PUT", "/api/screens/mood", screen).0, 200);
+        let mut restarted = app();
+        assert!(
+            restarted
+                .restore_icons(&a.icons().to_json().to_string())
+                .is_empty()
+        );
+        assert!(restarted.icons().get("smile").is_some());
+        assert_eq!(call(&mut a, 0, "DELETE", "/api/icons/smile", "").0, 200);
+        assert_eq!(call(&mut a, 0, "DELETE", "/api/icons/smile", "").0, 404);
+    }
+
+    #[test]
+    fn values_over_http() {
+        let mut a = app();
+        let screen = r#"{"widgets":[{"type":"gauge","label":"Battery","value":"{battery}"}]}"#;
+        assert_eq!(call(&mut a, 0, "PUT", "/api/screens/power", screen).0, 200);
+        let (_, values) = call(&mut a, 0, "GET", "/api/values", "");
+        assert_eq!(
+            values,
+            serde_json::json!({"battery": null}),
+            "used, not set"
+        );
+        let body = r#"{"value": 64, "unit": "%"}"#;
+        assert_eq!(call(&mut a, 0, "PUT", "/api/values/battery", body).0, 200);
+        let (_, values) = call(&mut a, 0, "GET", "/api/values", "");
+        assert_eq!(values["battery"]["value"], 64);
+        assert_eq!(
+            call(&mut a, 0, "PUT", "/api/values/x", "{\"nope\":1}").0,
+            400
+        );
+        assert_eq!(call(&mut a, 0, "DELETE", "/api/values/battery", "").0, 200);
+        let (_, screens) = call(&mut a, 0, "GET", "/api/screens", "");
+        assert_eq!(
+            screens["power"]["widgets"][0]["value"], "{battery}",
+            "screens come back as sent, placeholders and all"
+        );
+    }
+
+    #[test]
+    fn screens_over_http_are_saved_on_the_device() {
         let mut a = app();
         let body = r#"{"title":"Energy","widgets":[{"type":"value","value":3.2,"unit":"kW"}]}"#;
-        assert_eq!(call(&mut a, 0, "PUT", "/api/screens/energy", body).0, 200);
-        assert!(matches!(
-            a.take_effects().as_slice(),
-            [Effect::PublishScreen { name, payload: Some(_) }] if name == "energy"
-        ));
+        let (status, reply) = call(&mut a, 0, "PUT", "/api/screens/energy", body);
+        assert_eq!(status, 200);
+        assert_eq!(reply["saved_bytes"], a.saved_screens_json().len());
+        assert_eq!(a.take_effects(), [Effect::SaveScreens]);
+        let mut restarted = app();
+        assert!(
+            restarted
+                .restore_screens(&a.saved_screens_json())
+                .is_empty()
+        );
+        assert!(restarted.screens().named("energy").is_some_and(|e| e.saved));
         let (_, screens) = call(&mut a, 0, "GET", "/api/screens", "");
         assert_eq!(screens["energy"]["title"], "Energy");
         let (_, state) = call(&mut a, 0, "GET", "/api/state", "");
@@ -514,10 +704,8 @@ mod tests {
 
         assert_eq!(call(&mut a, 0, "PUT", "/api/screens/Bad Name", body).0, 400);
         assert_eq!(call(&mut a, 0, "DELETE", "/api/screens/energy", "").0, 200);
-        assert!(matches!(
-            a.take_effects().as_slice(),
-            [Effect::PublishScreen { payload: None, .. }]
-        ));
+        assert_eq!(a.take_effects(), [Effect::SaveScreens]);
+        assert_eq!(a.saved_screens_json(), "{}");
         assert_eq!(
             call(&mut a, 0, "GET", "/api/state", "").1["view"],
             "home",

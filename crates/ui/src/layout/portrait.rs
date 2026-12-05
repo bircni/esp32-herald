@@ -15,7 +15,7 @@ use crate::{
     i18n::{Language, Text},
     model::{Env, NetState, ViewId},
     theme::Theme,
-    views::{custom, icons},
+    views::{custom, icons, qr},
     weather::{Weather, deg},
 };
 
@@ -33,19 +33,22 @@ pub(crate) fn paint(app: &App, c: &mut Canvas<'_>, env: &Env, t: &Theme) {
         paint_setup(c, env, app.lang(), t);
         return;
     }
-    match page(app) {
-        ViewId::Screen(slot) => {
-            if let Some(entry) = app.screens.get(slot) {
-                let area = custom::Area {
-                    width: W,
-                    bottom: DOTS_Y - 12,
-                    portrait: true,
-                    outlined: true,
-                };
-                custom::paint_entry(app, entry, c, env, t, area);
-            }
+    let page = page(app);
+    match (page, app.entry(page)) {
+        // Custom screens, the info page and edited built-in pages.
+        (_, Some(entry)) => {
+            let area = custom::Area {
+                width: W,
+                bottom: DOTS_Y - 12,
+                portrait: true,
+                outlined: true,
+            };
+            custom::paint_entry(app, entry, c, env, t, area);
         }
-        ViewId::Home | ViewId::Forecast | ViewId::Calendar => paint_dashboard(app, c, env, t),
+        (ViewId::Screen(_) | ViewId::Info, None) => {}
+        (ViewId::Home | ViewId::Forecast | ViewId::Calendar, None) => {
+            paint_dashboard(app, c, env, t);
+        }
     }
     paper::paint_dots(app, c, t, (W / 2, DOTS_Y));
 }
@@ -116,6 +119,16 @@ fn paint_setup(c: &mut Canvas<'_>, env: &Env, lang: Language, t: &Theme) {
     center(c, COL, Font::Bold, &format!("http://{ip}"), 354, t.fg);
     center(c, COL, Font::Body, say(Text::EnterHomeWifi), 418, t.fg);
     center(c, COL, Font::Body, say(Text::Band), 442, t.fg);
+    rule(c, COL, 474, t);
+    let side = qr::paint(
+        c,
+        &qr::wifi_text(ssid, password),
+        Point::new(W / 2, 610),
+        220,
+    );
+    if side > 0 {
+        center(c, COL, Font::Body, say(Text::ScanToJoin), 740, t.fg);
+    }
 }
 
 #[cfg(test)]
@@ -128,16 +141,18 @@ mod tests {
         let mut a = App::new(Profile::CROWPANEL_579, Settings::default(), None);
         let screen = serde_json::from_str(r#"{"widgets":[{"type":"value","value":"1"}]}"#)
             .unwrap_or_else(|e| panic!("{e}"));
-        a.put_screen("energy", screen, 0)
+        a.save_screen("energy", screen, 0)
             .unwrap_or_else(|e| panic!("{e}"));
         let e = Env::default();
-        assert_eq!(pages(&a).len(), 2);
+        assert_eq!(pages(&a).len(), 3, "dashboard, screen, info");
         a.act(Action::Next, &e);
         assert!(matches!(a.view(), ViewId::Screen(_)));
+        a.act(Action::Next, &e);
+        assert_eq!(a.view(), ViewId::Info);
         a.act(Action::Next, &e);
         assert_eq!(a.view(), ViewId::Home, "wraps around");
         a.act(Action::Previous, &e);
-        assert!(matches!(a.view(), ViewId::Screen(_)));
+        assert_eq!(a.view(), ViewId::Info);
         a.act(Action::Home, &e);
         assert_eq!(a.view(), ViewId::Home);
         assert!(!a.take_refresh());

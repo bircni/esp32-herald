@@ -68,7 +68,7 @@ body.no-backlight .needs-backlight,body.mono .needs-color,body.no-touch .needs-t
 .err{color:var(--bad);font-size:13px}
 .field.has-err input,.field.has-err select{border-color:var(--bad)}
 input,select,textarea,button{font:inherit;color:inherit}
-input[type=text],input[type=password],input[type=number],input[type=time],input[type=datetime-local],select,textarea{width:100%;min-height:var(--h);padding:7px 11px;border:1px solid var(--rule);border-radius:var(--r);background:var(--panel);outline:none}
+input[type=text],input[type=search],input[type=password],input[type=number],input[type=time],input[type=datetime-local],select,textarea{width:100%;min-height:var(--h);padding:7px 11px;border:1px solid var(--rule);border-radius:var(--r);background:var(--panel);outline:none}
 textarea{min-height:90px;resize:vertical;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
 input:focus,select:focus,textarea:focus{border-color:var(--accent)}
 input[type=number]{-moz-appearance:textfield;appearance:textfield}
@@ -109,15 +109,44 @@ th,td{text-align:left;vertical-align:top;padding:7px 8px;border-bottom:1px solid
 th{color:var(--muted);font-weight:500}
 td:first-child{white-space:nowrap}
 .tbl{overflow-x:auto}
-.builder{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start;margin-top:12px}
-@media (max-width:980px){.builder{grid-template-columns:1fr}}
-.builder .preview{position:sticky;top:20px}
-@media (max-width:980px){.builder .preview{position:static;order:-1}}
+main.wide{max-width:1360px}
+.ed{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,440px);gap:28px;align-items:start}
+.ed-l{position:sticky;top:16px}
+.ebar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.ebar h1{flex:1;font-size:20px;min-width:120px}
+#e-msg{min-height:1.5em;margin:0 0 10px;font-size:13px;color:var(--muted)}#e-msg.err{color:var(--bad)}
+.ed .bezel{width:fit-content;margin:0 auto}
+.ed .screen{flex:0 0 auto;aspect-ratio:auto;cursor:default}
+@media (max-width:900px){.ed{grid-template-columns:1fr}.ed-l{top:0;z-index:5;background:var(--paper);padding:8px 0}.ed .bezel{padding:8px;border-radius:12px}.ed .mirror-hint{display:none}.ebar button{min-height:32px;padding:0 10px}.ebar h1{font-size:17px}}
 .wg{border:1px solid var(--rule);border-radius:var(--r);padding:12px;margin:10px 0;background:var(--panel)}
-.wg .wh{display:flex;align-items:center;gap:8px;margin-bottom:8px}
-.wg .wh strong{flex:1}
 .wg .form{margin:0;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
-.wg input[type=text],.wg input[type=number],.wg input[type=datetime-local],.wg select,.wg textarea{background:var(--paper)}
+.wg input,.wg textarea,.wg select{background:var(--paper)}
+.wl{list-style:none;margin:6px 0;padding:0}
+.wl li{display:flex;align-items:center;gap:6px;padding:3px 4px 3px 10px;border:1px solid var(--rule);border-radius:var(--r);margin-bottom:6px;background:var(--panel);cursor:pointer}
+.wl li.on{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.wl li.over{border-style:dashed;border-color:var(--accent)}
+.wl .grip{cursor:grab;color:var(--muted)}
+.wl .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wl .sub,.tag{font-size:13px;color:var(--muted)}
+.wl button{min-height:30px;width:30px}
+.tag{border:1px solid var(--rule);border-radius:999px;padding:0 7px;margin-left:6px;font-weight:400}
+.pin{display:flex;gap:4px;align-items:center}.pin>input,.pin>textarea{flex:1;min-width:0}
+.pk{font:600 12px ui-monospace,monospace}
+.rw{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}.rw>input,.rw>.pin{flex:1 1 90px;min-width:0}.rw>.u{flex:0 1 70px}.rw>.sws{flex-basis:100%}
+.sws{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sws button{width:28px;min-height:28px;padding:0;border-radius:50%;font-size:10px}
+.sws button[aria-pressed=true]{box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--accent)}
+.sws.sm button{width:20px;min-height:20px}
+.sws input{width:40px;height:28px;padding:2px;border:1px solid var(--rule);border-radius:6px}
+.icg{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:4px;margin-top:6px}
+.icg button{padding:0;min-height:40px}
+.vl{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.vl span{display:flex}.vl input{width:76px}.vl span button{width:22px;padding:0;border:0;background:none}
+.smp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,1fr);gap:8px;align-items:center;margin-bottom:6px}.smp code{justify-self:start}
+.hit{cursor:pointer;border-radius:8px}.hit:hover{outline:2px dashed var(--accent)}.hit.on{outline:3px solid var(--accent);outline-offset:1px}
+details>summary{cursor:pointer;font-weight:620;margin:24px 0 8px}
+.pop{position:fixed;z-index:40;width:290px;max-height:320px;overflow:auto;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:8px;box-shadow:0 12px 30px -12px rgba(0,0,0,.5)}
+#pk-l button{display:flex;width:100%;gap:10px;justify-content:space-between;border:0;background:none;min-height:32px;padding:0 6px}
+#pk-l button:hover{background:var(--panel)}#pk-l span{color:var(--muted);overflow:hidden;text-overflow:ellipsis}
 .drop{border:1.5px dashed var(--rule);border-radius:12px;padding:22px;text-align:center;color:var(--muted)}
 .drop.over{border-color:var(--accent);color:var(--ink)}
 progress{width:100%;height:8px;accent-color:var(--accent)}
@@ -173,34 +202,48 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   </section>
 
   <section data-page="screens" hidden>
-    <div class="head"><h1>Screens</h1><span class="muted">Your own views, built from widgets</span></div>
-    <p class="muted">A screen is a retained MQTT message on <code id="s-topic"></code>. Publishing here sends it through the device to the broker, so it comes back after a restart. Home Assistant can update the values by publishing the same JSON.</p>
+   <div id="s-main">
+    <div class="head"><h1>Screens</h1><span class="muted">Pages built from widgets, saved on the device</span></div>
     <ul class="list" id="s-list"></ul>
     <div class="controls"><button class="primary" id="s-new">New screen</button></div>
-    <div id="editor" hidden>
-      <hr class="rule">
-      <h2 id="e-head">New screen</h2>
-      <div class="builder">
-        <div>
-          <div class="form">
-            <div class="field"><label for="e-name">Name</label><input type="text" id="e-name" maxlength="24" spellcheck="false" placeholder="energy"><span class="err" id="e-name-err"></span></div>
-            <div class="field"><label for="e-title">Title (optional)</label><input type="text" id="e-title" maxlength="32" placeholder="Energy"></div>
-            <div class="field"><label for="e-life">Disappears after (s, optional)</label><input type="number" id="e-life" min="1" placeholder="never"></div>
-          </div>
-          <div id="e-widgets"></div>
-          <div class="controls">
-            <select id="e-add-type" aria-label="Widget type" style="width:auto"></select>
-            <button id="e-add">Add widget</button>
-          </div>
-          <h3>JSON</h3>
-          <p class="muted small">Edit directly, or copy it into a Home Assistant automation.</p>
-          <textarea id="e-json" rows="8" spellcheck="false"></textarea>
-          <div class="controls"><button id="e-json-apply">Apply JSON</button><button id="e-copy">Copy JSON</button></div>
-          <div class="savebar"><span class="msg" id="e-msg">Not published yet</span><button id="e-cancel">Close</button><button class="primary" id="e-publish">Publish</button></div>
-        </div>
-        <div class="preview"><div class="bezel"><div class="screen" style="cursor:default"><div class="dev" id="e-dev"></div></div></div><p class="mirror-hint">Preview, drawn here in the browser.</p></div>
-      </div>
+    <h2>Values</h2>
+    <p class="muted">A screen shows a value where it says <code>{key}</code>. Publish it to <code id="s-topic"></code>, or bind the key to any MQTT topic.</p>
+    <ul class="list" id="v-list"></ul>
+    <h3>Bind a key to a topic</h3>
+    <div class="form">
+      <div class="field"><label for="b-key">Key</label><input type="text" id="b-key" maxlength="24" spellcheck="false" placeholder="power"></div>
+      <div class="field"><label for="b-topic">Topic</label><input type="text" id="b-topic" maxlength="128" spellcheck="false" placeholder="zigbee2mqtt/plug"></div>
+      <div class="field"><label for="b-field">JSON field (optional)</label><input type="text" id="b-field" maxlength="64" spellcheck="false" placeholder="power"></div>
     </div>
+    <div class="controls"><button id="b-save">Save binding</button><span class="err" id="b-err"></span></div>
+   </div>
+   <div id="editor" hidden><div class="ed">
+    <div class="ed-l" id="e-l">
+      <div class="ebar"><h1 id="e-head"></h1><button class="danger" id="e-del"></button><button id="e-cancel">Close</button><button class="primary" id="e-save">Save to device</button></div>
+      <p id="e-msg" role="status"></p>
+      <div class="bezel"><div class="screen" id="e-scr"><div class="dev" id="e-dev"></div></div></div>
+      <p class="mirror-hint" id="e-hint"></p>
+    </div>
+    <div>
+      <div class="form" style="margin-top:0">
+        <div class="field"><label for="e-name">Name</label><input type="text" id="e-name" maxlength="24" spellcheck="false" placeholder="energy"><span class="err" id="e-name-err"></span></div>
+        <div class="field"><label for="e-title">Title (optional)</label><div class="pin"><input type="text" id="e-title" maxlength="48" placeholder="Energy"><button class="icon pk" data-pk="!title" aria-label="Insert a value" title="Insert a value">{}</button></div></div>
+        <div class="field wide"><span class="lbl">Layout</span><div class="pin"><div class="seg" id="e-gm"><button data-g="0">Automatic</button><button data-g="1">Grid</button></div><span id="e-gd" class="pin"><input type="number" id="e-gc" min="1" max="8" aria-label="Columns" style="width:64px"> columns <input type="number" id="e-gr" min="1" max="8" aria-label="Rows" style="width:64px"> rows</span></div></div>
+      </div>
+      <h3>Widgets</h3>
+      <ul class="wl" id="e-wl"></ul>
+      <div class="controls" style="margin-top:6px"><select id="e-add-type" aria-label="Widget type" style="width:auto"></select><button id="e-add">Add widget</button></div>
+      <div class="wg" id="e-props"></div>
+      <h3>Sample values</h3>
+      <p class="muted small">Stand in for values the device does not have yet, only in this preview and this browser.</p>
+      <div id="e-samples"></div>
+      <details id="e-adv"><summary>Advanced: JSON</summary>
+        <p class="muted small">For rules that choose an icon or colour by value, or to copy into a Home Assistant automation.</p>
+        <textarea id="e-json" rows="10" spellcheck="false"></textarea>
+        <div class="controls"><button id="e-json-apply">Apply JSON</button><button id="e-copy">Copy JSON</button></div>
+      </details>
+    </div>
+   </div></div>
   </section>
 
   <section data-page="display" hidden data-form>
@@ -299,6 +342,18 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   <button class="primary" id="su-save" style="width:100%">Connect</button>
 </div>
 
+<div class="pop" id="pk" hidden><input type="text" id="pk-q" placeholder="Key, or key:.1 for one decimal" spellcheck="false" aria-label="Value key"><div id="pk-l"></div></div>
+<dialog id="icdlg">
+  <h2 style="margin:0 0 6px">Upload an icon</h2>
+  <p class="muted small">Turned into black and white pixels, drawn in the widget's colour.</p>
+  <input type="file" id="u-file" accept="image/*">
+  <div class="pin" style="margin:12px 0"><canvas id="u-cv" width="32" height="32" style="width:96px;height:96px;image-rendering:pixelated;border:1px solid var(--rule);background:#fff"></canvas><div style="flex:1">
+  <div class="seg" id="u-size"><button>8</button><button>16</button><button>24</button><button>32</button></div>
+  <div class="field"><label for="u-th">Threshold</label><input type="range" id="u-th" min="1" max="254" value="128"></div>
+  <label class="check"><input type="checkbox" id="u-inv"> Invert</label></div></div>
+  <div class="field"><label for="u-name">Name</label><input type="text" id="u-name" maxlength="24" spellcheck="false" placeholder="plant"><span class="err" id="u-err"></span></div>
+  <div class="controls" style="justify-content:flex-end"><button id="u-cancel">Cancel</button><button class="primary" id="u-ok">Save icon</button></div>
+</dialog>
 <dialog id="tokdlg">
   <h2 style="margin:0 0 6px">Token needed</h2>
   <p class="muted">This device only accepts changes with its access token.</p>
@@ -356,7 +411,7 @@ const LABEL={clear:"Clear",partlycloudy:"Partly cloudy",cloudy:"Cloudy",fog:"Fog
 
 // Data and requests
 let token="";try{token=localStorage.getItem("herald-token")||""}catch(e){}
-let S=null,etag="",settings=null,screens={},screensRev=null,page="overview",tokenWait=null;
+let boot=Date.now(),lastUptime=0,S=null,etag="",settings=null,screens={},screensRev=null,page="overview",tokenWait=null;
 function hdr(json){const h={};if(token)h["X-Herald-Token"]=token;if(json)h["Content-Type"]="application/json";return h}
 async function api(method,path,body){
   for(;;){
@@ -392,7 +447,7 @@ let rafPending=false;function schedule(){if(!rafPending){rafPending=true;request
 function setFoot(t,bad){$("foot").innerHTML=`<span class="dot ${bad?"bad":"ok"}"></span>`+esc(t)}
 
 // Device drawing, in the device's own 480x320 coordinates.
-function themeCols(){return(!S||S.theme!=="light")?{bg:"#000",fg:"#F2F4F7",dim:"#8D96A3",panel:"#1C2128",rule:"#2A3038"}:{bg:"#F3F4F1",fg:"#15191F",dim:"#6B737E",panel:"#E2E6EA",rule:"#CFD5DB"}}
+function themeCols(A){const d=!S||S.theme!=="light";if(A&&A.m){const bg=d?"#000":"#fff",fg=d?"#fff":"#000";return{bg,fg,dim:fg,panel:bg,rule:"#999",ac:fg,m:1}}return d?{bg:"#000",fg:"#F2F4F7",dim:"#8D96A3",panel:"#1C2128",rule:"#2A3038",ac:accent()}:{bg:"#F3F4F1",fg:"#15191F",dim:"#6B737E",panel:"#E2E6EA",rule:"#CFD5DB",ac:accent()}}
 function accent(){return(S&&S.accent)||"#35D0FF"}
 // The tab icon is the rail's brand dot, in the device's accent.
 let favCol;function setFavicon(c){if(c===favCol)return;favCol=c;$("fav").href="data:image/svg+xml,"+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><circle cx="9" cy="9" r="9" fill="${c}" opacity=".22"/><circle cx="9" cy="9" r="5" fill="${c}"/></svg>`)}
@@ -402,9 +457,13 @@ function ageStr(s){const m=Math.floor(s/60);if(m<1)return"now";if(m<60)return m+
 const box=(x,y,w,h)=>`left:${x}px;top:${y}px;width:${w}px;height:${h}px;`;
 const MC=document.createElement("canvas").getContext("2d");
 function tw(s,size){MC.font=`${size}px "Helvetica Neue",Helvetica,Arial,sans-serif`;return MC.measureText(s).width}
+// The device's fonts by their nominal size (they draw about a third larger than CSS pixels); 30 and 50 are its condensed digit fonts.
+const CN="'Avenir Next Condensed','Arial Narrow','Roboto Condensed',sans-serif",CF="500;font-stretch:condensed;font-family:"+CN,FS=[50,30,24,18,14,12],PX=z=>z*(z>40?1.4:1.33),
+  dw=(s,z)=>z>24?(MC.font=`500 condensed ${PX(z)}px ${CN}`,MC.measureText(s).width):tw(s,PX(z)),
+  dt=(x,y,s,z,c,a,w,b)=>txt(x,y-z*.1,s,PX(z),c,a,w,z>24?CF:b),
+  fz=(p,s,w)=>FS.slice(FS.indexOf(p>=56?50:p>=33?30:p>=21?24:p>=16.5?18:p>=14.5?14:12)).find(z=>dw(s,z)<=w)||12;
 function txt(x,y,s,size,color,align,w,weight){const a=align||"left",ww=w||300,left=a==="center"?x-ww/2:a==="right"?x-ww:x;return`<div style="${box(left,y-size*.62,ww,size*1.25)}font-size:${size}px;line-height:${size*1.25}px;color:${color};text-align:${a};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${weight?"font-weight:"+weight:""}">${esc(s)}</div>`}
 function icon(x,y,size,paths,color,sw){return`<div style="${box(x,y,size,size)}">${svg(paths,size,color,sw)}</div>`}
-function navDots(t){if(!S||!S.views)return"";const n=S.views.length,sp=14,x0=240-sp*(n-1)/2;return S.views.map((v,i)=>`<div style="${box(x0+i*sp-3.5,309,7,7)}border-radius:50%;background:${v.name===S.view?t.fg:t.rule}"></div>`).join("")}
 function drawHome(t){
   let h=txt(14,62,S.time||"--:--",96,t.fg,"left",300,"300");
   const d=S.date;h+=txt(18,128,d?`${DAYS[d.weekday]} ${d.day} ${MONTHS[d.month-1]}`:"Waiting for the time",22,t.fg);
@@ -438,43 +497,113 @@ function drawCalendar(t){
   for(let day=1;day<=dim;day++){const k=off+day-1,c=k%7,x=214+c*36,y=72+Math.floor(k/7)*38;if(day===d.day)h+=`<div style="${box(x-15,y-15,30,30)}border-radius:50%;background:${accent()}"></div>`;h+=txt(x,y,String(day),16,day===d.day?"#000":(c>4?t.dim:t.fg),"center",34)}
   return h;
 }
-function cells(n){const L={1:[[0,0,1,1]],2:[[0,0,.5,1],[.5,0,.5,1]],3:[[0,0,1/3,1],[1/3,0,1/3,1],[2/3,0,1/3,1]],4:[[0,0,.5,.5],[.5,0,.5,.5],[0,.5,.5,.5],[.5,.5,.5,.5]]};return L[n]||[0,1,2,3,4,5].slice(0,n).map(i=>[(i%3)/3,Math.floor(i/3)*.5,1/3,.5])}
-function drawScreen(t,sc){
-  if(!sc)return txt(240,150,"Screen not received yet",18,t.dim,"center",400);
-  let h="",top=8;
-  if(sc.title){h+=txt(16,22,sc.title,20,t.fg,"left",440,"600");top=42}
-  const ws=(sc.widgets||[]).slice(0,6),H=300-top;
-  if(!ws.length)return h+txt(240,160,"Add a widget",16,t.dim,"center",300);
-  cells(ws.length).forEach((c,i)=>{const x=c[0]*480+6,y=top+c[1]*H+4,w=c[2]*480-12,hh=c[3]*H-8;h+=`<div style="${box(x,y,w,hh)}border-radius:8px;background:${t.panel}"></div>`+widget(t,ws[i]||{},x,y,w,hh)});
+// Where a screen is laid out on this board: the colour TFT, or black-and-white e-paper upright or landscape.
+function area(){const d=(S&&S.device)||{},W=d.width||480,H=d.height||320;return d.color!==false?{W:480,H:320,b:300,dy:312}:{W,H,b:H>W?H-21:H-19,p:H>W,m:1,dy:H-9}}
+const autoDims=(n,p)=>p?[1,Math.min(8,Math.max(n,1))]:n<2?[1,1]:n<4?[n,1]:n<5?[2,2]:n<7?[3,2]:[4,Math.ceil(n/4)];
+// Cells as on the device, below the status bar: a grid filled row by row at the first free place, else by count; null = does not fit.
+function cellsFor(sc,A){
+  const ws=sc.widgets||[],top=42,H=A.b-top,g=sc.grid;
+  const R=(c,r,w,h,C,Rw)=>{const cw=A.W/C,rh=H/Rw,x=Math.round(c*cw),y=Math.round(r*rh);return[x+6,top+y+4,Math.max(Math.round((c+w)*cw)-x-12,1),Math.max(Math.round((r+h)*rh)-y-8,1)]};
+  if(g&&g.cols&&g.rows){const C=g.cols,Rw=g.rows,tk=[];return ws.map(w=>{const s=Array.isArray(w.span)?w.span:[1,1],sw=+s[0]||1,sh=+s[1]||1;
+    for(let r=0;r<Rw;r++)for(let c=0;c<C;c++){let ok=c+sw<=C&&r+sh<=Rw;for(let y=r;ok&&y<r+sh;y++)for(let x=c;x<c+sw;x++)if(tk[y*C+x])ok=0;if(ok){for(let y=r;y<r+sh;y++)for(let x=c;x<c+sw;x++)tk[y*C+x]=1;return R(c,r,sw,sh,C,Rw)}}return null})}
+  const[C,Rw]=autoDims(ws.length,A.p);return ws.map((_,i)=>R(i%C,Math.floor(i/C),1,1,C,Rw));
+}
+// Placeholders, filled like the device does: real values, else (in the designer) the samples.
+const HOLE=/\{\{|\}\}|\{([a-z0-9_.-]{1,24})(?::\.([0-6]))?\}/g,isPh=v=>typeof v==="string"&&/\{[a-z0-9_.-]{1,24}(:\.\d)?\}/.test(v);
+const r6=n=>typeof n==="number"&&n%1?+n.toPrecision(6):n,ff=v=>String(+(+v).toFixed(2));
+const clean=o=>Array.isArray(o)?o.map(clean):o&&typeof o==="object"?Object.fromEntries(Object.entries(o).map(([k,v])=>[k,clean(v)])):r6(o);
+const disp=(v,d)=>v==null||typeof v==="object"&&!Array.isArray(v)?"-":Array.isArray(v)?v.map(x=>disp(x,d)).join(", "):typeof v==="number"?(d!=null?v.toFixed(+d):String(r6(v))):String(v);
+function fillV(v,get){
+  if(typeof v==="string"){const m=/^\{([a-z0-9_.-]{1,24})\}$/.exec(v),a=m&&get(m[1]);if(Array.isArray(a))return a;return v.replace(HOLE,(a,k,d)=>k?disp(get(k),d):a[0])}
+  if(Array.isArray(v))return v.map(x=>fillV(x,get));
+  if(v&&typeof v==="object"){const o={};for(const k in v)o[k]=k==="type"?v[k]:fillV(v[k],get);return o}
+  return v;
+}
+const num=v=>typeof v==="number"?v:typeof v==="string"&&v.trim()!==""&&!isNaN(+v)?+v:NaN;
+function rmatch(r,s){const n=num(s),t=typeof s==="string"?s:null,ok=x=>!isNaN(n)&&x;return(r.below==null||ok(n<r.below))&&(r.above==null||ok(n>r.above))&&(r.is==null||(typeof r.is==="string"?t===r.is:typeof r.is==="number"?ok(Math.abs(n-r.is)<1e-9):typeof r.is==="boolean"&&t===String(r.is)))}
+function resW(w,get){
+  const f=fillV(w,get);
+  if((f.type==="value"||f.type==="gauge")&&!f.unit&&isPh(w.value)){const r=VALS[/\{([a-z0-9_.-]+)/.exec(w.value)[1]];if(r&&r.unit)f.unit=r.unit}
+  // Rule lists, in the device's order; without a subject only a rule without a condition matches.
+  for(const k of["value","text","icon","color"])if(Array.isArray(f[k])&&f[k].some(x=>x&&typeof x==="object")){const r=f[k].find(r=>rmatch(r,r.of!==undefined?r.of:f.value));if(r)f[k]=r[k];else delete f[k]}
+  const nk={gauge:["value","min","max"],progress:["value","max"],countdown:["until"],chart:["min","max"]}[f.type]||[];
+  let ok=nk.every(k=>!(k in f)||!isNaN(num(f[k])))&&(!/^(gauge|progress)$/.test(f.type)||"value" in f);
+  nk.forEach(k=>{if(k in f)f[k]=num(f[k])});
+  if(f.type==="chart"){let v=f.values;if(typeof v==="string")v=v.split(/[,\s]+/).filter(Boolean);v=Array.isArray(v)?v.map(num):[];ok=ok&&v.length&&!v.some(isNaN);f.values=v}
+  return!ok&&isPh(JSON.stringify(w))?{type:"value",label:f.label,value:"-",span:f.span,frame:f.frame}:f;
+}
+function resolveScreen(sc,smp){
+  const get=k=>{const r=VALS[k];if(r!=null)return typeof r==="object"&&!Array.isArray(r)?r.value:r;if(smp)return parseSmp(smp[k])};
+  return{...sc,title:sc.title?fillV(sc.title,get):"",widgets:(sc.widgets||[]).map(w=>resW(w,get))};
+}
+function parseSmp(s){if(s==null||(s=String(s).trim())==="")return;try{return JSON.parse(s)}catch(e){}return/^[-\d.,\s]+$/.test(s)&&s.includes(",")?s.split(/[,\s]+/).filter(Boolean).map(Number):s}
+function dots(t,A,cur){const vs=((S&&S.views)||[]).filter(v=>v.custom||v.name!=="info");if(cur&&!vs.some(v=>v.name===cur))vs.push({name:cur});const n=vs.length,x0=A.W/2-7*(n-1);return vs.map((v,i)=>{const on=v.name===cur;return`<div style="${box(x0+14*i-4,A.dy-4,8,8)}border-radius:50%;${A.m?`border:1px solid ${t.fg};${on?"background:"+t.fg:""}`:"background:"+(on?t.fg:t.rule)}"></div>`}).join("")}
+function drawScreen(t,sc,A,smp){
+  A=A||area();if(!sc)return txt(A.W/2,A.b/2,"Screen not received yet",18,t.dim,"center",400);
+  const r=resolveScreen(sc,smp),cs=cellsFor(r,A);let h=bar(t,A,r.title);
+  if(!r.widgets.length)return h+txt(A.W/2,A.b/2,"Add a widget",16,t.dim,"center",300);
+  r.widgets.forEach((g,i)=>{const c=cs[i];if(!c)return;const[x,y,w,hh]=c;if(g.frame!==false)h+=`<div style="${box(x,y,w,hh)}border-radius:12px;${A.m?"border:1px solid "+t.fg:"background:"+t.panel}"></div>`;h+=widget(t,g,x,y,w,hh)});
   return h;
 }
-const lbl=(t,s,x,y,w)=>s?txt(x+10,y+16,s,13,t.dim,"left",w-20):"";
+// The status bar: the time, the title in the middle, the battery where there is one.
+function bar(t,A,ti){const b=S&&S.battery,y=19,F=(X,Y,W,H,c)=>`<div style="${box(X,Y,W,H)}${c}"></div>`;let h=dt(16,y,S&&S.time||"--:--",18,t.fg,"left",90,"500"),r=A.W-16;
+  if(b){const p=Math.max(0,Math.min(100,b.percent|0))+"%";h+=dt(r,y,p,14,t.fg,"right",60);r-=dw(p,14)+8;const X=r-26,Y=y-7;h+=F(X,Y,23,14,`border:2px solid ${t.fg};border-radius:3px`)+F(X+23,Y+4,3,6,"background:"+t.fg)+F(X+3,Y+3,17*parseInt(p)/100,8,"background:"+t.fg);r-=30}
+  return h+(ti?dt(A.W/2,y,ti,18,t.fg,"center",Math.max(40,2*Math.min(r-A.W/2,A.W/2-96)-8),"500"):"")+F(12,38,A.W-24,1,"background:"+t.fg)}
+// Uploaded icons: 1-bit rows from the top, each padded to whole bytes, top bit leftmost.
+function bitPath(o){let p="";const bpr=Math.ceil(o.w/8);for(let y=0;y<o.h;y++)for(let x=0;x<o.w;x++)if(parseInt(o.bits.substr((y*bpr+(x>>3))*2,2),16)&(128>>(x&7)))p+=`M${x} ${y}h1v1h-1z`;return p}
+function icSvg(n,size,c,sw){const o=OWN[n];return IC[n]?svg(IC[n],size,c,sw):o?`<svg viewBox="0 0 ${o.w} ${o.h}" width="${size}" height="${size}" shape-rendering="crispEdges" aria-hidden="true"><path d="${bitPath(o)}" fill="${c||"currentColor"}"/></svg>`:svg('<rect x="6" y="6" width="12" height="12"/>',size,c,sw)}
+const lbl=(t,s,x,y,w)=>(s=String(s||"").trim())?dt(x+14,y+18,s,14,t.dim,"left",w-28):"";
 function widget(t,g,x,y,w,h){
-  const c=col(g.color)||accent(),cx=x+w/2,cy=y+h/2,big=Math.min(h*.36,w*.28,64);
+  const C=v=>t.m?null:col(v),c=C(g.color)||t.ac,cx=x+w/2,cy=y+h/2,big=Math.min(h*.36,w*.28,64),wx=S&&S.weather,quiet=s=>txt(cx,cy,s,14,t.dim,"center",w-16),U=(v,u)=>v+(u?" "+u:""),
+    L=String(g.label||"").trim(),T=y+(L?34:8),B=y+h-8,M=(T+B)/2,hl=(X,Y,W)=>`<div style="${box(X,Y,W,1)}background:${t.dim}"></div>`,
+    ctr=(s,Y,p,k)=>dt(cx,Y,s,fz(p,s,w-12),k,"center",w-12);
   switch(g.type){
-  case"value":return lbl(t,g.label,x,y,w)+txt(cx,cy+6,String(g.value??"")+(g.unit?" "+g.unit:""),big,c,"center",w-12,g.digits?"200":"500");
-  case"gauge":{const mn=+(g.min??0),mx=+(g.max??100),v=+(g.value??0),f=Math.max(0,Math.min(1,(v-mn)/((mx-mn)||1)));let zc=c;(g.zones||[]).some(z=>v<=+z.to&&(zc=col(z.color)||c));
-    if(g.style==="bar")return lbl(t,g.label,x,y,w)+txt(cx,cy-4,v+(g.unit?" "+g.unit:""),Math.min(big,40),t.fg,"center",w-12)+`<div style="${box(x+12,cy+24,w-24,10)}border-radius:5px;background:${t.rule};overflow:hidden"><div style="height:10px;width:${f*100}%;background:${zc}"></div></div>`;
-    const r=Math.max(10,Math.min(w,h-24)*.36),C=2*Math.PI*r;return lbl(t,g.label,x,y,w)+`<svg style="${box(cx-r-8,cy-r+2,2*r+16,2*r+16)}" viewBox="${-r-8} ${-r-8} ${2*r+16} ${2*r+16}"><circle r="${r}" fill="none" stroke="${t.rule}" stroke-width="9"/><circle r="${r}" fill="none" stroke="${zc}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${C*f} ${C}" transform="rotate(-90)"/></svg>`+txt(cx,cy+10,v+(g.unit||""),Math.min(r*.6,30),t.fg,"center",2*r)}
-  case"chart":{const vs=(g.values||[]).map(Number).filter(n=>!isNaN(n)).slice(-48);if(!vs.length)return lbl(t,g.label,x,y,w);const mn=g.min??Math.min(...vs),mx=g.max??Math.max(...vs),sp=(mx-mn)||1,pw=w-24,py=y+(g.label?30:12),ph=h-(g.label?42:24);let b;
+  case"value":{const v=String(g.value??"").trim(),u=String(g.unit||"").trim();if(!u)return lbl(t,L,x,y,w)+ctr(v,M,big,c);
+    // The number with its unit in a smaller font after it, the pair centred (the unit a little closer after condensed digits, as drawn there).
+    const uz=big>=40?24:18,uw=dw(u,uz),gp=big>=40?16:10,z=fz(big,v,w-24-uw-gp),vw=dw(v,z),l=cx-(vw+gp+uw)/2;return lbl(t,L,x,y,w)+dt(l,M,v,z,c,"left",vw+9)+dt(l+vw+gp-(z>24?8:0),M+4,u,uz,t.dim,"left",uw+9)}
+  case"gauge":{const mn=g.min??0,mx=g.max??100,v=g.value??0,f=Math.max(0,Math.min(1,(v-mn)/((mx-mn)||1)));let zc=c;(g.zones||[]).some(z=>v<=+z.to&&(zc=C(z.color)||c));
+    if(g.style==="bar")return lbl(t,g.label,x,y,w)+ctr(U(ff(v),g.unit),cy-4,Math.min(big,40),t.fg)+`<div style="${box(x+12,cy+24,w-24,10)}border-radius:5px;background:${t.rule};overflow:hidden"><div style="height:10px;width:${f*100}%;background:${zc}"></div></div>`;
+    const r=Math.max(10,Math.min(w,h-24)*.36),L=2*Math.PI*r;return lbl(t,g.label,x,y,w)+`<svg style="${box(cx-r-8,cy-r+2,2*r+16,2*r+16)}" viewBox="${-r-8} ${-r-8} ${2*r+16} ${2*r+16}"><circle r="${r}" fill="none" stroke="${t.m?t.fg:t.rule}" stroke-width="${t.m?2:9}"/><circle r="${r}" fill="none" stroke="${zc}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${L*f} ${L}" transform="rotate(-90)"/></svg>`+(s=>dt(cx,cy+10,s,fz(Math.min(r*.6,30),s,2*r),t.fg,"center",2*r))(ff(v)+(g.unit||""))}
+  case"chart":{const vs=(g.values||[]).slice(-48);if(!vs.length)return lbl(t,g.label,x,y,w);const mn=g.min??Math.min(...vs),mx=g.max??Math.max(...vs),sp=(mx-mn)||1,pw=w-24,py=y+(g.label?30:12),ph=h-(g.label?42:24);let b;
     if(g.style==="bar"){const bw=pw/vs.length;b=vs.map((v,i)=>{const bh=Math.max(1,(v-mn)/sp*ph);return`<rect x="${(i*bw+1).toFixed(1)}" y="${(ph-bh).toFixed(1)}" width="${Math.max(bw-2,1).toFixed(1)}" height="${bh.toFixed(1)}" fill="${c}" rx="1"/>`}).join("")}
     else b=`<polyline points="${vs.map((v,i)=>(i*pw/Math.max(vs.length-1,1)).toFixed(1)+","+(ph-(v-mn)/sp*ph).toFixed(1)).join(" ")}" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
     return lbl(t,g.label?g.label+(g.unit?" ("+String(g.unit).trim()+")":""):"",x,y,w)+`<svg style="${box(x+12,py,pw,ph)}" viewBox="0 0 ${pw} ${ph}" preserveAspectRatio="none">${b}</svg>`}
-  case"list":{let s=lbl(t,g.label,x,y,w);const rows=(g.rows||[]).slice(0,6),y0=y+(g.label?36:18),rh=Math.min(26,(h-(y0-y)-6)/Math.max(rows.length,1));rows.forEach((r,i)=>{const yy=y0+i*rh+rh/2;s+=txt(x+12,yy,r.label,15,t.fg,"left",w*.6)+txt(x+w-12,yy,String(r.value??"")+(r.unit?" "+r.unit:""),15,col(r.color)||t.fg,"right",w*.4)});return s}
-  case"grid":{const ts=(g.tiles||[]).slice(0,6),n=ts.length||1,cl=n<=2?n:n<=4?2:3,tw=(w-12)/cl,th=(h-12)/Math.ceil(n/cl);return ts.map((tl,i)=>{const tx=x+6+(i%cl)*tw,ty=y+6+Math.floor(i/cl)*th;return txt(tx+tw/2,ty+th*.32,tl.label,12,t.dim,"center",tw-6)+txt(tx+tw/2,ty+th*.66,String(tl.value??"")+(tl.unit?" "+tl.unit:""),Math.min(th*.32,26),col(tl.color)||t.fg,"center",tw-6)}).join("")}
-  case"progress":{const f=Math.max(0,Math.min(1,(+(g.value??0))/(+(g.max??100)||1)));return lbl(t,g.label,x,y,w)+txt(cx,cy-6,Math.round(f*100)+"%",Math.min(big,36),t.fg,"center",w)+`<div style="${box(x+12,cy+18,w-24,12)}border-radius:6px;background:${t.rule};overflow:hidden"><div style="height:12px;width:${f*100}%;background:${c}"></div></div>`}
-  case"countdown":{const s=Math.max(0,Math.round((+g.until||0)-Date.now()/1000)),d=Math.floor(s/86400),hh=Math.floor(s%86400/3600),mm=Math.floor(s%3600/60),ss=s%60;const v=d?`${d}d ${hh}h`:hh?`${hh}:${String(mm).padStart(2,"0")}`:`${mm}:${String(ss).padStart(2,"0")}`;return lbl(t,g.label,x,y,w)+txt(cx,cy+6,v,big,c,"center",w-12,"300")}
-  case"text":{const sz=g.size==="large"?26:g.size==="small"?14:18;return`<div style="${box(x+12,y+10,w-24,h-20)}font-size:${sz}px;line-height:1.3;color:${col(g.color)||t.fg};overflow:hidden">${esc(g.text)}</div>`}
-  case"icon":{const s=Math.min(h*.4,w*.4,56),has=g.label||g.value!=null;return icon(cx-s/2,has?y+h*.12:cy-s/2,s,IC[g.icon]||IC.info,c,1.8)+(g.value!=null?txt(cx,y+h*.7,String(g.value),Math.min(big*.7,30),t.fg,"center",w-12):"")+(g.label?txt(cx,y+h*.88,g.label,13,t.dim,"center",w-12):"")}
-  case"clock":return txt(cx,cy,(S&&S.time)||"--:--",big*1.1,t.fg,"center",w-8,"300");
-  case"weather":{const wx=S&&S.weather;if(!wx)return txt(cx,cy,"No weather",14,t.dim,"center",w);const s=Math.min(h*.38,w*.3,52);return icon(cx-s-4,cy-s/2-8,s,wxPaths(wx.condition,wx.is_day),t.dim,1.7)+txt(cx+4,cy-8,deg(wx.temp_c),Math.min(big,40),t.fg,"left",w/2)+txt(cx,cy+s/2+8,LABEL[wx.condition]||"",13,t.dim,"center",w-12)}
-  default:return txt(cx,cy,"Unknown widget",13,t.dim,"center",w);
+  case"list":{let s=lbl(t,L,x,y,w);const rows=(g.rows||[]).slice(0,6),n=Math.max(rows.length,1),rh=Math.min((B-T)/n|0,44),st=T+((B-T-rh*n)/2|0),x0=x+14,x1=x+w-14,
+    vs=rows.map(r=>U(String(r.value??"").trim(),r.unit)),z=rh>=32&&rows.every((r,i)=>dw(String(r.label||"").trim(),18)+12+dw(vs[i],18)<=w-28)?18:14;
+    // Rows filling the card, a hairline between them; the larger font only where every row fits.
+    rows.forEach((r,i)=>{const yy=st+rh*i+(rh>>1),vw=dw(vs[i],z);if(i)s+=hl(x0,st+rh*i,x1-x0);s+=dt(x0,yy,String(r.label||"").trim(),z,t.fg,"left",x1-x0-vw-12)+dt(x1,yy,vs[i],z,C(r.color)||t.fg,"right",vw+9)});return s}
+  case"grid":{const ts=(g.tiles||[]).slice(0,6),n=ts.length||1,cl=n<=2?n:n<=4?2:3,tw=(w-12)/cl,th=(h-12)/Math.ceil(n/cl);return ts.map((tl,i)=>{const tx=x+6+(i%cl)*tw,ty=y+6+Math.floor(i/cl)*th;const v=U(String(tl.value??""),tl.unit);return dt(tx+tw/2,ty+th*.32,tl.label,12,t.dim,"center",tw-6)+dt(tx+tw/2,ty+th*.66,v,fz(Math.min(th*.32,26),v,tw-6),C(tl.color)||t.fg,"center",tw-6)}).join("")}
+  case"progress":{const f=Math.max(0,Math.min(1,(g.value??0)/(g.max||100)));return lbl(t,g.label,x,y,w)+ctr(Math.round(f*100)+"%",cy-6,Math.min(big,36),t.fg)+`<div style="${box(x+12,cy+18,w-24,12)}border-radius:6px;background:${t.rule};overflow:hidden"><div style="height:12px;width:${f*100}%;background:${c}"></div></div>`}
+  case"countdown":{const s=Math.max(0,Math.round((g.until||0)-Date.now()/1000)),d=Math.floor(s/86400),hh=Math.floor(s%86400/3600),mm=Math.floor(s%3600/60),ss=s%60;const v=d?`${d}d ${hh}h`:hh?`${hh}:${String(mm).padStart(2,"0")}`:`${mm}:${String(ss).padStart(2,"0")}`;return lbl(t,g.label,x,y,w)+ctr(v,cy+6,big,c)}
+  case"text":{const fs={small:[14,12],large:[24,18,14,12]}[g.size]||[18,14,12],mw=w-28,LH={12:18,14:21,18:26,24:34},k=C(g.color)||t.fg,
+    ps=String(g.text??"").split(/\r?\n/).filter(p=>p.trim()),
+    // Lines as [paragraph, is a time, text]: a leading time or time range goes small above its paragraph.
+    lines=z=>ps.flatMap((p,i)=>{const m=/^(\d{1,2}:\d\d(?:[-–]\d{1,2}:\d\d)?)\s+(\S.*)$/.exec(p),o=m?[[i,1,m[1]]]:[];let l="";for(const wd of(m?m[2]:p).split(/\s+/).filter(Boolean)){const c2=l?l+" "+wd:wd;if(l&&dw(c2,z)>mw){o.push([i,0,l]);l=wd}else l=c2}if(l)o.push([i,0,l]);return o}),
+    ht=(z,ls)=>ls.reduce((a,l)=>a+LH[l[1]?14:z],0)+(LH[z]>>1)*Math.max(0,ls.length&&ls[ls.length-1][0]),
+    z=fs.find(z=>ht(z,lines(z))<=B-T)||fs[fs.length-1],gap=LH[z]>>1,ls=lines(z);
+    while(ls.length>1&&ht(z,ls)>B-T)ls.pop();
+    let yy=Math.round(M-ht(z,ls)/2),s=lbl(t,L,x,y,w),la=-1;
+    // Paragraphs set apart by a hairline.
+    for(const[p,tm,l]of ls){if(la>=0&&la!==p){s+=hl(x+14,yy+(gap>>1),mw);yy+=gap}la=p;const f=tm?14:z;s+=dt(x+14,yy+LH[f]/2,l,f,tm?t.dim:k,"left",mw);yy+=LH[f]}return s}
+  case"icon":{const v=String(g.value??"").trim(),hv=v&&v!=="-",H=B-T,I=(X,Y,s)=>`<div style="${box(X-s/2,Y-s/2,s,s)}">${icSvg(g.icon,s,c,1.8)}</div>`;
+    // Wide and low: the icon beside its value; else the value under the icon; a missing value shows only the icon.
+    if(hv&&w>2*H){const s=Math.min(H*.6,56)|0,z=fz(28,v,w-s-52),vw=dw(v,z),l=cx-(s+16+vw)/2;return lbl(t,L,x,y,w)+I(l+s/2,M,s)+dt(l+s+16,M,v,z,t.fg,"left",vw+9)}
+    const s=Math.min(H*(hv?.5:.7),w*.45,72),iy=M-(s+(hv?36:0))/2+s/2;return lbl(t,L,x,y,w)+I(cx,iy,s)+(hv?ctr(v,iy+s/2+22,26,t.fg):"")}
+  case"clock":return ctr((S&&S.time)||"--:--",cy,big*1.1,t.fg);
+  case"weather":{if(!wx)return quiet("No weather");const s=Math.min(h*.38,w*.3,52);return icon(cx-s-4,cy-s/2-8,s,wxPaths(wx.condition,wx.is_day),t.dim,1.7)+txt(cx+4,cy-8,deg(wx.temp_c),Math.min(big,40),t.fg,"left",w/2)+txt(cx,cy+s/2+8,LABEL[wx.condition]||"",13,t.dim,"center",w-12)}
+  case"date":{const d=S&&S.date;return d?txt(cx,cy,`${DAYS[d.weekday]} ${d.day} ${MONTHS[d.month-1]}`,Math.min(big*.7,26),t.fg,"center",w-16):quiet("Waiting for the time")}
+  case"hours":case"days":{const hr=g.type==="hours",a=(wx&&(hr?wx.hours:wx.days))||[];if(!a.length)return quiet("No forecast yet");const n=Math.max(1,Math.min(a.length,hr?12:4,Math.floor((w-16)/(hr?46:80)))),cw=(w-16)/n,yy=cy-40;
+    return a.slice(0,n).map((o,i)=>{const X=x+8+cw*i+cw/2;return txt(X,yy,hr?String(o.hour).padStart(2,"0"):i?DAYS[o.weekday]:"Today",13,t.dim,"center",cw)+icon(X-13,yy+12,26,wxPaths(o.condition,hr?o.is_day:true),t.fg,1.7)+txt(X,yy+56,hr?deg(o.temp_c):`${deg(o.max_c)}/${deg(o.min_c)}`,15,t.fg,"center",cw)+(hr?txt(X,yy+76,o.rain_pct+"%",12,t.dim,"center",cw):"")}).join("")}
+  case"feed":{const it=(S&&S.items)||[];if(!it.length)return quiet("All quiet");const n=Math.max(1,Math.floor((h-16)/30));return it.slice(0,n).map((o,i)=>{const yy=y+23+30*i,k=C(o.color)||t.fg;return(o.icon&&IC[o.icon]?icon(x+10,yy-9,18,IC[o.icon],k,2.2):`<div style="${box(x+14,yy-5,10,10)}border-radius:50%;background:${k}"></div>`)+txt(x+34,yy,o.text,15,t.fg,"left",w-44)}).join("")}
+  case"month":{const d=S&&S.date;if(!d)return quiet("Waiting for the time");const f=(new Date(d.year,d.month-1,1).getDay()+6)%7,dm=new Date(d.year,d.month,0).getDate(),cw=(w-16)/7,rh=(h-12)/(Math.ceil((f+dm)/7)+1),fs=rh>=26&&cw>=30?15:12,x0=x+8+cw/2,y0=y+6+rh/2,R=Math.max(8,Math.min(rh,cw)-2);
+    let s=DAYS.map((n,i)=>txt(x0+cw*i,y0,n.slice(0,2),fs,t.dim,"center",cw)).join("");for(let k=1;k<=dm;k++){const n=f+k-1,X=x0+cw*(n%7),Y=y0+rh*(Math.floor(n/7)+1),on=k===d.day;if(on)s+=`<div style="${box(X-R/2,Y-R/2,R,R)}border-radius:50%;background:${t.fg}"></div>`;s+=txt(X,Y,String(k),fs,on?t.bg:t.fg,"center",cw)}return s}
+  case"sun":{if(!wx||!wx.sunrise)return quiet("No weather yet");const X=cx-40;return icon(X-11,cy-26,22,IC.sun,t.fg,2)+txt(X+20,cy-15,wx.sunrise,16,t.fg)+icon(X-11,cy+4,22,IC.moon,t.fg,2)+txt(X+20,cy+15,wx.sunset,16,t.fg)}
+  default:return quiet("Unknown widget");
   }
 }
-function drawView(name){const t=themeCols(),v=(S.views||[]).find(x=>x.name===name);const inner=v&&v.custom?drawScreen(t,screens[name]):name==="forecast"?drawForecast(t):name==="calendar"?drawCalendar(t):drawHome(t);return{bg:t.bg,html:inner+navDots(t)}}
+function drawView(name){const A=area(),t=themeCols(A),v=(S.views||[]).find(x=>x.name===name),own=screens[name]&&BUILT.includes(name);const inner=v&&v.custom||own?drawScreen(t,screens[name],A):name==="forecast"?drawForecast(t):name==="calendar"?drawCalendar(t):drawHome(t);return{bg:t.bg,html:inner+dots(t,A,S.view)}}
 function fit(dev){const w=dev.parentElement.clientWidth;if(w)dev.style.transform=`scale(${w/480})`}
-const ro=new ResizeObserver(es=>es.forEach(e=>{const d=e.target.querySelector(".dev");if(d)fit(d)}));
-document.querySelectorAll(".screen").forEach(s=>ro.observe(s));
+const ro=new ResizeObserver(()=>fit($("dev")));ro.observe($("screen"));
 
 // Rendering
 function render(){
@@ -487,9 +616,10 @@ function render(){
   const a=accent();setFavicon(a);const rgb=parseInt(a.slice(1),16),lum=((rgb>>16)*299+((rgb>>8)&255)*587+(rgb&255)*114)/1000,root=document.documentElement.style;
   root.setProperty("--accent",a);root.setProperty("--on-accent",lum>150?"#0B1118":"#fff");
   const n=S.net||{};setFoot(n.state==="connected"?(S.hostname||"Herald")+", "+(n.ip||""):n.state,n.state!=="connected");
+  if((page==="overview"||page==="screens")&&Date.now()-valT>5000)loadValues();
   if(page==="overview")renderOverview();
   else if(page==="feed")renderFeed();
-  else if(page==="screens"){renderScreensList();renderPreview()}
+  else if(page==="screens"){if(ed)renderPreview();else{renderScreensList();renderValues()}}
   else if(page==="connections")renderRef();
   else if(page==="system")renderSystem();
 }
@@ -500,11 +630,16 @@ function renderOverview(){
   if(S.device&&S.device.frame&&S.frame){// the board sends its picture; nothing to draw here
     const sc=$("screen"),w=S.device.width,h=S.device.height;sc.classList.add("framed");sc.style.aspectRatio=w+"/"+h;sc.style.maxWidth=h>w?"280px":"";dev.hidden=true;let img=$("frame");
     if(!img){img=document.createElement("img");img.id="frame";img.alt="What the display shows";sc.prepend(img)}
-    const src="/api/frame.bmp?r="+S.frame;if(img.getAttribute("src")!==src)img.src=src;
+    // The revision starts again at 1 after a restart: a new boot gets a new URL, or the browser shows the image it cached for that number.
+    if(!(S.uptime_s>=lastUptime))boot=Date.now();lastUptime=S.uptime_s;
+    const src="/api/frame.bmp?r="+S.frame+"&b="+boot;if(img.getAttribute("src")!==src)img.src=src;
   }else{const d=drawView(S.view);dev.style.background=d.bg;dev.innerHTML=d.html;fit(dev)}
   $("sleep").hidden=!S.asleep;
-  const vb=$("viewbar"),names=(S.views||[]).map(v=>v.name).join();
-  if(vb.dataset.names!==names){vb.dataset.names=names;vb.innerHTML=(S.views||[]).map(v=>`<button data-view="${esc(v.name)}">${esc(v.name[0].toUpperCase()+v.name.slice(1))}</button>`).join("")}
+  // The info page has no button, like it has no dot on the display; the arrows reach it.
+  const bar=(S.views||[]).filter(v=>v.custom||v.name!=="info");
+  const vb=$("viewbar"),names=bar.map(v=>v.name).join();
+  if(vb.dataset.names!==names){vb.dataset.names=names;vb.innerHTML=bar.map(v=>`<button data-view="${esc(v.name)}">${esc(v.name[0].toUpperCase()+v.name.slice(1))}</button>`).join("")}
+  vb.hidden=bar.length<2;
   for(const b of vb.children)b.setAttribute("aria-pressed",b.dataset.view===S.view);
   $("power").setAttribute("aria-pressed",String(!S.asleep));$("power").textContent=S.asleep?"Display off":"Display on";
   if(document.activeElement!==$("o-bright")){$("o-bright").value=S.brightness;$("o-bright-v").textContent=S.brightness+"%"}
@@ -516,11 +651,6 @@ function renderFeed(){
   const it=S.items||[];$("f-count").textContent=it.length?it.length+(it.length===1?" item":" items"):"";
   $("f-topic").textContent=(S.mqtt_prefix||"herald")+"/data/item/<id>";
   $("f-list").innerHTML=it.length?it.map(i=>{const c=col(i.color)||COLORS.grey;return`<li>${i.icon&&IC[i.icon]?`<span class="ic">${svg(IC[i.icon],18,c)}</span>`:`<span class="sw" style="background:${c}"></span>`}<div class="grow"><div class="t">${esc(i.text)}</div><div class="sub">${esc(i.id)}, ${i.detail?esc(i.detail)+", ":""}${i.age_s<60?"just now":ageStr(i.age_s)+" ago"}${i.remaining_s!=null?", disappears in "+ageStr(i.remaining_s).replace("now","under a minute"):""}</div></div><button class="icon" data-del="${esc(i.id)}" aria-label="Remove ${esc(i.text)}">&times;</button></li>`}).join(""):'<li class="empty">Nothing in the feed. Items appear here when another system sends them.</li>';
-}
-function renderScreensList(){
-  $("s-topic").textContent=(S.mqtt_prefix||"herald")+"/data/screen/<name>";
-  const names=Object.keys(screens).sort(),key=JSON.stringify(screens);if($("s-list").dataset.k===key)return;$("s-list").dataset.k=key;
-  $("s-list").innerHTML=names.length?names.map(n=>{const s=screens[n]||{},k=(s.widgets||[]).length;return`<li><div class="grow"><div class="t">${esc(s.title||n)}</div><div class="sub">${esc(n)}, ${k} ${k===1?"widget":"widgets"}${s.lifetime?", disappears after "+s.lifetime+" s without an update":""}</div></div><button data-show="${esc(n)}">Show</button><button data-edit="${esc(n)}">Edit</button><button class="icon danger" data-sdel="${esc(n)}" aria-label="Delete ${esc(n)}">&times;</button></li>`}).join(""):'<li class="empty">No screens yet. Create one here, or publish one over MQTT.</li>';
 }
 let logT=0;
 function renderSystem(){
@@ -556,7 +686,7 @@ ${row("state/log","text","warnings and errors")}
 <h3>Item</h3><p class="muted small">Plain text works, or JSON where only <code>text</code> is needed. Colour: <code>red</code>, <code>yellow</code>, <code>blue</code>, <code>green</code>, <code>grey</code>, <code>#RRGGBB</code> or <code>[r,g,b]</code>. <code>since</code> is the Unix time the state began, <code>age</code> how long it has lasted, <code>ttl</code> removes it after that many seconds.</p>
 <pre><code>{"text": "Kitchen window open", "color": "red", "icon": "window",
  "detail": "21°C", "since": 1795334400, "ttl": 900, "wake": true, "beep": false}</code></pre>
-<h3>Screen</h3><p class="muted small">Up to 6 widgets: value, gauge, chart, list, grid, progress, countdown, text, icon, clock, weather. The Screens page builds this for you.</p>
+<h3>Screen</h3><p class="muted small">Up to 12 widgets: value, gauge, chart, list, grid, progress, countdown, text, icon, clock, weather, date, hours, days, feed, month, sun; <code>{key}</code> placeholders take values. The Screens page builds this for you.</p>
 <pre><code>{"title": "Energy", "widgets": [
   {"type": "value", "label": "Solar", "value": 3.2, "unit": "kW", "color": "yellow"},
   {"type": "gauge", "label": "Battery", "value": 64, "unit": "%"},
@@ -673,75 +803,245 @@ $("save").onclick=async()=>{
   finally{$("save").disabled=false}
 };
 
-// Screen builder
+// Screen designer
+const BUILT=["home","forecast","calendar"],SW=["red","yellow","blue","green","grey","white","accent"];
+// Field kinds: t text, n number, a long text, b on/off, c colour, s:a,*b choice (* = default), w time, i icon, v chart values, r rows, z zones.
 const WFIELDS={
-value:[["label","text","Label"],["value","text","Value"],["unit","text","Unit"],["color","color","Colour"],["digits","bool","Thin digits"]],
-gauge:[["label","text","Label"],["value","num","Value"],["min","num","Minimum"],["max","num","Maximum"],["unit","text","Unit"],["style","sel:ring,bar","Style"],["color","color","Colour"]],
-chart:[["label","text","Label"],["values","nums","Values, comma-separated"],["min","num","Minimum"],["max","num","Maximum"],["style","sel:line,bar","Style"],["unit","text","Unit"],["color","color","Colour"]],
-list:[["label","text","Label"],["rows","rows","Rows, one per line: label = value"]],
-grid:[["tiles","rows","Tiles, one per line: label = value"]],
-progress:[["label","text","Label"],["value","num","Value"],["max","num","Out of"],["color","color","Colour"]],
-countdown:[["label","text","Label"],["until","when","Until"],["color","color","Colour"]],
-text:[["text","area","Text"],["size","sel:medium,small,large","Size"],["color","color","Colour"]],
-icon:[["icon","sel:"+Object.keys(IC).join(","),"Icon"],["label","text","Label"],["value","text","Value"],["color","color","Colour"]],
-clock:[],weather:[]};
-const WNAME={value:"Big value",gauge:"Gauge",chart:"Chart",list:"List",grid:"Tiles",progress:"Progress",countdown:"Countdown",text:"Text",icon:"Icon and value",clock:"Clock",weather:"Weather"};
-const DEF={value:{label:"Solar",value:"3.2",unit:"kW",color:"yellow"},gauge:{label:"Battery",value:64,unit:"%"},chart:{label:"Power",values:[0,1,3,2,4,3]},list:{label:"Rooms",rows:[{label:"Kitchen",value:"21°"},{label:"Office",value:"23°"}]},grid:{tiles:[{label:"Inside",value:"21°"},{label:"Outside",value:"4°"}]},progress:{label:"Download",value:40},countdown:{label:"Train"},text:{text:"Hello from Herald"},icon:{icon:"mail",label:"Post",value:"2"},clock:{},weather:{}};
-let ed=null;
+value:[["label","t","Label"],["value","t","Value"],["unit","t","Unit"],["color","c","Colour"],["digits","b","Thin digits"]],
+gauge:[["label","t","Label"],["value","n","Value"],["min","n","Minimum"],["max","n","Maximum"],["unit","t","Unit"],["style","s:*ring,bar","Style"],["color","c","Colour"],["zones","z","Colour by value"]],
+chart:[["label","t","Label"],["unit","t","Unit"],["values","v","Values"],["min","n","Minimum"],["max","n","Maximum"],["style","s:*line,bar","Style"],["color","c","Colour"]],
+list:[["label","t","Label"],["rows","r","Rows"]],
+grid:[["tiles","r","Tiles"]],
+progress:[["label","t","Label"],["value","n","Value"],["max","n","Out of"],["color","c","Colour"]],
+countdown:[["label","t","Label"],["until","w","Until"],["color","c","Colour"]],
+text:[["text","a","Text"],["size","s:small,*medium,large","Size"],["color","c","Colour"]],
+icon:[["icon","i","Icon"],["label","t","Label"],["value","t","Value"],["color","c","Colour"]],
+clock:[],weather:[],date:[],hours:[],days:[],feed:[],month:[],sun:[]};
+const WNAME={value:"Big value",gauge:"Gauge",chart:"Chart",list:"List",grid:"Tiles",progress:"Progress",countdown:"Countdown",text:"Text",icon:"Icon and value",clock:"Clock",weather:"Weather now",date:"Date",hours:"Next hours",days:"Next days",feed:"Feed",month:"Month",sun:"Sunrise and sunset"};
+const DEF={value:{label:"Solar",value:"3.2",unit:"kW",color:"yellow"},gauge:{label:"Battery",value:64,unit:"%"},chart:{label:"Power",values:[0,1,3,2,4,3]},list:{label:"Rooms",rows:[{label:"Kitchen",value:"21°"},{label:"Office",value:"23°"}]},grid:{tiles:[{label:"Inside",value:"21°"},{label:"Outside",value:"4°"}]},progress:{label:"Download",value:40},countdown:{label:"Train"},text:{text:"Hello from Herald"},icon:{icon:"mail",label:"Post",value:"2"}};
+let ed=null,edName=null,selW=-1,edDirty=false,VALS={},valT=0,DEFS=null,OWN={},SMP={},smpK="";
+const mono=()=>!!(S&&S.device&&S.device.color===false),cap=s=>s[0].toUpperCase()+s.slice(1);
 $("e-add-type").innerHTML=Object.keys(WFIELDS).map(k=>`<option value="${k}">${WNAME[k]}</option>`).join("");
-function openEditor(name){
-  ed=name?JSON.parse(JSON.stringify(screens[name]||{widgets:[]})):{title:"",widgets:[{type:"value",...DEF.value}]};
-  if(!Array.isArray(ed.widgets))ed.widgets=[];
-  $("editor").hidden=false;$("e-head").textContent=name?"Edit "+name:"New screen";
-  $("e-name").value=name||"";$("e-name").disabled=!!name;$("e-title").value=ed.title||"";$("e-life").value=ed.lifetime||"";$("e-name-err").textContent="";
-  const m=$("e-msg");m.textContent=name?"Published":"Not published yet";m.classList.remove("err");
-  drawWidgets();syncJson();$("editor").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
+// Bindings may change elsewhere (another browser, MQTT cmd/settings): take them fresh with the values, leaving any half-edited settings form alone.
+async function loadValues(){valT=Date.now();try{const[v,st]=await Promise.all([api("GET","/api/values"),api("GET","/api/settings")]);VALS=v||{};if(settings&&st)settings.bindings=st.bindings||{};liveSmp();schedule()}catch(e){}}
+async function loadDefaults(){try{DEFS=await api("GET","/api/defaults");$("s-list").dataset.k="";schedule()}catch(e){}}
+async function loadIcons(){try{OWN=await api("GET","/api/icons")||{};schedule();if(ed)props()}catch(e){}}
+const SK=()=>"herald-samples:"+(edName||"");
+function loadSmp(){try{SMP=JSON.parse(localStorage.getItem(SK()))||{}}catch(e){SMP={}}}
+function saveSmp(){try{localStorage.setItem(SK(),JSON.stringify(SMP))}catch(e){}}
+const vstr=r=>r&&typeof r==="object"&&!Array.isArray(r)?disp(r.value)+(r.unit?" "+r.unit:""):disp(r);
+const keysOf=o=>{const s=new Set();JSON.stringify(o).replace(/\{([a-z0-9_.-]{1,24})(?::\.[0-6])?\}/g,(a,k)=>s.add(k));return[...s]};
+const getP=(o,p)=>p.split(".").reduce((a,k)=>a==null?a:a[k],o);
+function setP(o,p,v){const ks=p.split("."),l=ks.pop();o=ks.length?getP(o,ks.join(".")):o;if(!o)return;if(v===undefined){if(!Array.isArray(o))delete o[l]}else o[l]=v}
+async function copy(s){try{await navigator.clipboard.writeText(s)}catch(e){const a=document.createElement("textarea");a.value=s;document.body.append(a);a.select();document.execCommand("copy");a.remove()}toast("Copied")}
+
+function openEditor(name,tpl){
+  ed=clean(JSON.parse(JSON.stringify(tpl||{widgets:[{type:"value",...DEF.value}]})));if(!Array.isArray(ed.widgets))ed.widgets=[];delete ed.lifetime;
+  edName=name;selW=ed.widgets.length?0:-1;edDirty=false;smpK="";loadSmp();
+  $("s-main").hidden=true;$("editor").hidden=false;document.querySelector("main").classList.add("wide");
+  $("e-name").value=name||"";$("e-name").disabled=!!name;$("e-name-err").textContent="";$("e-title").value=ed.title||"";
+  edHead();msg(!name?"Not saved yet":BUILT.includes(name)&&!screens[name]?"The built-in layout. Save to use your own version.":"Saved on the device");
+  drawEd();scrollTo(0,0);
 }
-function fieldHtml(i,[k,t,l],w){
-  const id=`w${i}-${k}`,v=w[k],at=`id="${id}" data-w="${i}" data-f="${k}" data-t="${t.startsWith("sel:")?"sel":t}"`;
-  if(t==="bool")return`<label class="check"><input type="checkbox" ${at} ${v?"checked":""}> ${l}</label>`;
-  if(t.startsWith("sel:"))return`<div class="field"><label for="${id}">${l}</label><select ${at}>${t.slice(4).split(",").map(o=>`<option ${o===(v||"")?"selected":""}>${o}</option>`).join("")}</select></div>`;
-  if(t==="area"||t==="rows"){const val=t==="rows"?(v||[]).map(r=>`${r.label} = ${r.value}${r.color?" | "+r.color:""}`).join("\n"):(v||"");return`<div class="field wide"><label for="${id}">${l}</label><textarea ${at} rows="3">${esc(val)}</textarea></div>`}
-  if(t==="when"){const d=v?new Date(v*1000):null,loc=d?new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,16):"";return`<div class="field"><label for="${id}">${l}</label><input type="datetime-local" ${at} value="${loc}"></div>`}
-  const val=t==="nums"?(v||[]).join(", "):Array.isArray(v)?"#"+v.map(n=>(+n).toString(16).padStart(2,"0")).join(""):(v??"");
-  return`<div class="field"><label for="${id}">${l}</label><input type="${t==="num"?"number":"text"}" ${t==="num"?'step="any"':""} ${at} value="${esc(val)}" ${t==="color"?'list="colnames" placeholder="accent"':""}></div>`;
+function edHead(){const b=BUILT.includes(edName);$("e-head").textContent=edName?(b?cap(edName)+" (built-in)":edName):"New screen";$("e-del").hidden=!edName||b&&!screens[edName];$("e-del").textContent=b?"Reset to default":"Delete"}
+function closeEd(){if(edDirty&&!confirm("Close without saving your changes?"))return;ed=edName=null;$("editor").hidden=true;$("s-main").hidden=false;$("pk").hidden=true;document.querySelector("main").classList.remove("wide");$("s-list").dataset.k="";schedule()}
+function msg(s,bad){const m=$("e-msg");m.textContent=s;m.classList.toggle("err",!!bad)}
+function changed(){edDirty=true;msg("Unsaved changes");drawList();drawSmp();syncJson();schedule()}
+function drawEd(){drawGrid();drawList();props();drawSmp();syncJson();schedule()}
+function syncJson(){if(document.activeElement!==$("e-json"))$("e-json").value=JSON.stringify(ed,null,1)}
+function drawGrid(){const g=ed.grid;for(const b of $("e-gm").children)b.setAttribute("aria-pressed",String(+b.dataset.g===+!!g));$("e-gd").hidden=!g;if(g){$("e-gc").value=g.cols;$("e-gr").value=g.rows}}
+function drawList(){
+  const cs=cellsFor(ed,area()),n=ed.widgets.length;
+  $("e-wl").innerHTML=ed.widgets.map((w,i)=>{const s=w.label||w.text||w.title||(typeof w.icon==="string"?w.icon:"")||"";return`<li draggable="true" data-i="${i}" class="${i===selW?"on":""}"><span class="grip" aria-hidden="true">&#10303;</span><span class="grow">${WNAME[w.type]||esc(w.type)} <span class="sub">${esc(s)}${cs[i]?"":" – does not fit the grid"}</span></span><button class="icon" data-mv="-1" aria-label="Move up" ${i?"":"disabled"}>&#8593;</button><button class="icon" data-mv="1" aria-label="Move down" ${i<n-1?"":"disabled"}>&#8595;</button><button class="icon danger" data-rm aria-label="Remove widget">&times;</button></li>`}).join("")||'<li class="muted">No widgets yet.</li>';
+  $("e-add").disabled=n>=12;
 }
-function drawWidgets(){
-  const ws=ed.widgets;
-  $("e-widgets").innerHTML=ws.map((w,i)=>`<div class="wg"><div class="wh"><strong>${WNAME[w.type]||esc(w.type)}</strong><button class="icon" data-mv="${i},-1" aria-label="Move up" ${i?"":"disabled"}>&#8593;</button><button class="icon" data-mv="${i},1" aria-label="Move down" ${i<ws.length-1?"":"disabled"}>&#8595;</button><button class="icon danger" data-rm="${i}" aria-label="Remove widget">&times;</button></div><div class="form">${(WFIELDS[w.type]||[]).map(f=>fieldHtml(i,f,w)).join("")||'<p class="muted small" style="margin:0">Nothing to set: it shows live data from the device.</p>'}</div></div>`).join("")+'<datalist id="colnames"><option>red</option><option>yellow</option><option>blue</option><option>green</option><option>grey</option><option>white</option><option>accent</option></datalist>';
-  $("e-add").disabled=ws.length>=6;
+const pkb=p=>`<button class="icon pk" data-pk="${p}" aria-label="Insert a value" title="Insert a value">{}</button>`;
+function inp(p,v,t,l,x){const nb=t==="n"&&!isPh(v)&&(v==null||typeof v==="number");return`<div class="pin"><input type="${nb?"number":"text"}" ${nb?'step="any"':""} data-p="${p}" data-t="${t}" value="${esc(v==null?"":r6(v))}" aria-label="${l}" ${x||""}>${pkb(p)}</div>`}
+function swatches(p,v,sm){
+  if(Array.isArray(v)&&v.some(x=>x&&typeof x==="object"))return'<span class="muted small">Chosen by rules, see Advanced</span>';
+  const hex=typeof v==="string"&&v[0]==="#"?v:Array.isArray(v)?"#"+v.map(n=>(+n).toString(16).padStart(2,"0")).join(""):"";
+  return`<div class="sws${sm?" sm":""}"><button data-cp="${p}" data-col="" aria-pressed="${!v}" title="Default">${sm?"":"Auto"}</button>${SW.map(c=>`<button data-cp="${p}" data-col="${c}" aria-pressed="${v===c}" title="${c}" aria-label="${c}" style="background:${col(c)}"></button>`).join("")}<input type="color" data-p="${p}" data-t="h" value="${(hex||"#ffffff").toLowerCase()}" title="Custom colour" aria-label="Custom colour" ${hex?'style="border-color:var(--accent)"':""}></div>`;
 }
-function parseRows(s){return s.split("\n").map(l=>l.trim()).filter(Boolean).map(l=>{const[a,c]=l.split("|").map(x=>x.trim()),[lb,...rest]=a.split("="),r={label:lb.trim(),value:rest.join("=").trim()};if(c)r.color=c;return r})}
-$("e-widgets").addEventListener("input",e=>{
-  const el=e.target,k=el.dataset.f;if(!k)return;const w=ed.widgets[+el.dataset.w],t=el.dataset.t;let v;
-  if(t==="bool")v=el.checked||undefined;else if(t==="num")v=el.value===""?undefined:Number(el.value);else if(t==="nums")v=el.value.split(/[,\s]+/).filter(Boolean).map(Number).filter(n=>!isNaN(n));else if(t==="rows")v=parseRows(el.value);else if(t==="when")v=el.value?Math.round(new Date(el.value).getTime()/1000):undefined;else v=el.value===""?undefined:el.value;
-  if(v===undefined)delete w[k];else w[k]=v;dirtyEd();
+function iconPick(v){
+  if(Array.isArray(v))return'<span class="muted small">Chosen by rules, see Advanced</span>';
+  const b=n=>`<button data-ic="${esc(n)}" title="${esc(n)}" aria-label="${esc(n)}" aria-pressed="${v===n}">${icSvg(n,22)}</button>`;
+  return`<input type="search" data-icq placeholder="Search icons" aria-label="Search icons"><div class="icg">${Object.keys(IC).map(b).join("")}${Object.keys(OWN).map(b).join("")}<button data-up title="Upload an icon" aria-label="Upload an icon">+</button></div>${OWN[v]?`<button class="danger" data-icdel="${esc(v)}" style="margin-top:6px">Delete the icon ${esc(v)} from the device</button>`:""}`;
+}
+function rowsEd(k,rs){rs=Array.isArray(rs)?rs:[];return rs.map((r,j)=>`<div class="rw"><input type="text" data-p="${k}.${j}.label" value="${esc(r.label)}" placeholder="Label" aria-label="Label">${inp(`${k}.${j}.value`,r.value,"t","Value",'placeholder="Value"')}<input type="text" class="u" data-p="${k}.${j}.unit" value="${esc(r.unit)}" placeholder="Unit" maxlength="8" aria-label="Unit"><button class="icon danger" data-rm="${k}.${j}" aria-label="Remove">&times;</button>${mono()?"":swatches(`${k}.${j}.color`,r.color,1)}</div>`).join("")+(rs.length<6?`<button data-add="${k}">Add ${k==="tiles"?"tile":"row"}</button>`:"")}
+function zonesEd(zs){zs=zs||[];return zs.map((z,j)=>`<div class="rw"><span class="small muted">Up to</span><input type="number" step="any" data-p="zones.${j}.to" data-t="n" value="${esc(r6(z.to))}" aria-label="Up to"><button class="icon danger" data-rm="zones.${j}" aria-label="Remove">&times;</button>${swatches(`zones.${j}.color`,z.color,1)}</div>`).join("")+(zs.length<6?'<button data-add="zones">Add zone</button>':"")}
+function valsEd(v){if(!Array.isArray(v))return inp("values",v,"t","Values")+'<button data-vlist style="margin-top:6px">Type values instead</button>';return`<div class="vl">${v.map((n,j)=>`<span><input type="number" step="any" data-p="values.${j}" data-t="n" value="${esc(r6(n))}" aria-label="Value ${j+1}"><button data-rm="values.${j}" aria-label="Remove">&times;</button></span>`).join("")}${v.length<48?'<button data-add="values" aria-label="Add a value">+</button>':""}</div><span class="pin small muted">${pkb("values")} or take the whole list from a value</span>`}
+const loc=v=>{if(!v)return"";const d=new Date(v*1000);return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,16)};
+function fld(w,[k,t,l]){
+  const v=w[k],F=(h,wide)=>`<div class="field${wide?" wide":""}"><span class="lbl">${l}</span>${h}</div>`;
+  if(t[0]==="s"){const o=t.slice(2).split(","),d=(o.find(x=>x[0]==="*")||o[0]).replace("*","");return F(`<div class="seg">${o.map(x=>(x=x.replace("*",""),`<button data-set="${k}" data-v="${x}" data-d="${d}" aria-pressed="${(v||d)===x}">${cap(x)}</button>`)).join("")}</div>`)}
+  switch(t){
+  case"b":return`<label class="check"><input type="checkbox" data-p="${k}" data-t="b" ${v?"checked":""}> ${l}</label>`;
+  case"a":return F(`<div class="pin"><textarea data-p="${k}" rows="3" maxlength="240" aria-label="${l}">${esc(v)}</textarea>${pkb(k)}</div>`,1);
+  case"c":return mono()?"":F(swatches(k,v),1);
+  case"z":return mono()?"":F(zonesEd(v),1);
+  case"w":return F(isPh(v)?inp(k,v,"t",l):`<div class="pin"><input type="datetime-local" data-p="${k}" data-t="w" value="${loc(v)}" aria-label="${l}">${pkb(k)}</div>`);
+  case"i":return F(iconPick(v),1);
+  case"v":return F(valsEd(v),1);
+  case"r":return F(rowsEd(k,v),1);
+  default:return F(inp(k,v,t,l,t==="t"?`maxlength="${k==="unit"?24:64}"`:""));
+  }
+}
+function props(){
+  const w=ed&&ed.widgets[selW],el=$("e-props");
+  if(!w){el.innerHTML='<p class="muted small" style="margin:0">Click a widget in the preview or the list to change it.</p>';return}
+  const sp=Array.isArray(w.span)?w.span:[1,1],g=!!ed.grid,sn=(i,m)=>`<input type="number" min="1" max="${m}" data-span="${i}" value="${sp[i]}" style="width:64px" aria-label="${i?"Rows":"Columns"}" ${g?"":"disabled"}>`;
+  el.innerHTML=`<div class="ebar"><strong style="flex:1">${WNAME[w.type]||esc(w.type)}</strong><span class="small muted">widget ${selW+1} of ${ed.widgets.length}</span></div><div class="form">${(WFIELDS[w.type]||[]).map(f=>fld(w,f)).join("")||'<p class="muted small field wide" style="margin:0">Shows the device\'s own data; nothing to set.</p>'}
+  <div class="field"><span class="lbl">Size${g?"":" (with a grid)"}</span><div class="pin">${sn(0,ed.grid?ed.grid.cols:8)} × ${sn(1,ed.grid?ed.grid.rows:8)}</div></div>
+  <label class="check"><input type="checkbox" data-frame ${w.frame===false?"":"checked"}> Card behind it</label></div>`;
+}
+function drawSmp(){
+  const ks=keysOf(ed),k=ks.join();if(k===smpK)return;smpK=k;
+  $("e-samples").innerHTML=ks.length?ks.map(k=>`<div class="smp"><code>${esc(k)}</code><span class="small" data-live="${esc(k)}"></span><input type="text" data-sk="${esc(k)}" value="${esc(SMP[k]??"")}" placeholder="Sample" aria-label="Sample for ${esc(k)}"></div>`).join(""):'<p class="muted small">None used yet: write <code>{key}</code> in a field, or use the {} button next to it.</p>';
+  liveSmp();
+}
+function liveSmp(){document.querySelectorAll("[data-live]").forEach(el=>{const r=VALS[el.dataset.live];el.innerHTML=r!=null?`<span class="dot ok"></span>live: ${esc(vstr(r))}`:'<span class="dot warn"></span>no value yet'})}
+function renderPreview(){
+  if(!ed||$("editor").hidden)return;
+  const A=area(),t=themeCols(A),dev=$("e-dev"),sc=$("e-scr"),s=Math.min(($("e-l").clientWidth-28)/A.W,innerHeight*(innerWidth<900?.3:.68)/A.H);
+  sc.style.width=A.W*s+"px";sc.style.height=A.H*s+"px";dev.style.cssText=`width:${A.W}px;height:${A.H}px;transform:scale(${s});background:${t.bg}`;
+  dev.innerHTML=drawScreen(t,ed,A,SMP)+dots(t,A,edName||"new")+cellsFor(resolveScreen(ed,SMP),A).map((c,i)=>c?`<div data-wi="${i}" class="hit${i===selW?" on":""}" style="${box(...c)}" title="${WNAME[ed.widgets[i].type]||""}"></div>`:"").join("");
+  const sm=keysOf(ed).filter(k=>VALS[k]==null&&parseSmp(SMP[k])!==undefined);
+  $("e-hint").textContent=`${S.device?S.device.name+", ":""}${A.W}×${A.H}, ${A.m?"black and white":"colour"}, ${S.theme==="light"?"light":"dark"} theme. Click a widget to change it.${sm.length?" Samples stand in for "+sm.join(", ")+".":""}`;
+}
+$("e-dev").addEventListener("click",e=>{const h=e.target.closest("[data-wi]");if(h){selW=+h.dataset.wi;drawList();props();schedule()}});
+function mv(a,b){if(b<0||b>=ed.widgets.length||a===b)return;ed.widgets.splice(b,0,ed.widgets.splice(a,1)[0]);selW=b;props();changed()}
+(()=>{const wl=$("e-wl");let di=-1;
+  wl.addEventListener("click",e=>{const li=e.target.closest("li[data-i]");if(!li)return;const i=+li.dataset.i,b=e.target.closest("button");
+    if(b&&b.dataset.rm!=null){ed.widgets.splice(i,1);selW=Math.min(selW,ed.widgets.length-1);props();changed()}else if(b&&b.dataset.mv)mv(i,i+ +b.dataset.mv);else{selW=i;drawList();props();schedule()}});
+  wl.addEventListener("dragstart",e=>{const li=e.target.closest("li[data-i]");if(!li)return;di=+li.dataset.i;e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",String(di))});
+  wl.addEventListener("dragover",e=>{const li=e.target.closest("li[data-i]");if(li&&di>=0){e.preventDefault();wl.querySelectorAll(".over").forEach(x=>x.classList.remove("over"));li.classList.add("over")}});
+  wl.addEventListener("drop",e=>{const li=e.target.closest("li[data-i]");e.preventDefault();if(li&&di>=0)mv(di,+li.dataset.i);di=-1;drawList()});
+  wl.addEventListener("dragend",()=>{di=-1;drawList()});
+})();
+$("e-add").onclick=()=>{if(ed.widgets.length>=12)return;const t=$("e-add-type").value,w={type:t,...JSON.parse(JSON.stringify(DEF[t]||{}))};if(t==="countdown")w.until=Math.round(Date.now()/1000)+1800;ed.widgets.push(w);selW=ed.widgets.length-1;props();changed()};
+$("e-gm").onclick=e=>{const b=e.target.closest("button");if(!b)return;if(+b.dataset.g){if(!ed.grid){const[c,r]=autoDims(ed.widgets.length,area().p);ed.grid={cols:c,rows:r}}}else delete ed.grid;drawGrid();props();changed()};
+$("e-gc").oninput=$("e-gr").oninput=()=>{const c=+$("e-gc").value,r=+$("e-gr").value;if(c>=1&&c<=8&&r>=1&&r<=8){ed.grid={cols:c,rows:r};changed()}};
+$("e-gc").onchange=$("e-gr").onchange=()=>{drawGrid();props()};
+$("e-title").oninput=()=>{const v=$("e-title").value;if(v)ed.title=v;else delete ed.title;changed()};
+$("e-name").oninput=()=>{$("e-name-err").textContent=""};
+$("e-props").addEventListener("input",e=>{
+  const el=e.target,w=ed.widgets[selW],d=el.dataset;
+  if(d.icq!=null){const q=el.value.toLowerCase();el.nextElementSibling.querySelectorAll("[data-ic]").forEach(b=>b.hidden=!b.dataset.ic.includes(q));return}
+  if(d.span){const s=Array.isArray(w.span)?[...w.span]:[1,1];s[+d.span]=Math.max(1,Math.min(8,+el.value||1));if(s[0]===1&&s[1]===1)delete w.span;else w.span=s;changed();return}
+  if(d.frame!=null){if(el.checked)delete w.frame;else w.frame=false;changed();return}
+  const p=d.p,t=d.t;if(!p)return;let v=el.value;
+  if(t==="b")v=el.checked||undefined;else if(t==="n")v=v.trim()===""?undefined:isNaN(+v)?v:+v;else if(t==="w")v=v?Math.round(new Date(v)/1000):undefined;else if(t==="h")v=v.toUpperCase();else if(v===""&&!/\.(label|value)$/.test(p))v=undefined;
+  setP(w,p,v);changed();
 });
-$("e-widgets").addEventListener("change",e=>{if(e.target.type==="checkbox"||e.target.tagName==="SELECT")e.target.dispatchEvent(new Event("input",{bubbles:true}))});
-$("e-widgets").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.rm!=null)ed.widgets.splice(+b.dataset.rm,1);else if(b.dataset.mv){const[i,d]=b.dataset.mv.split(",").map(Number);ed.widgets.splice(i+d,0,ed.widgets.splice(i,1)[0])}else return;drawWidgets();dirtyEd()});
-$("e-add").onclick=()=>{if(ed.widgets.length>=6)return;const t=$("e-add-type").value,w={type:t,...JSON.parse(JSON.stringify(DEF[t]))};if(t==="countdown")w.until=Math.round(Date.now()/1000)+1800;ed.widgets.push(w);drawWidgets();dirtyEd()};
-$("e-title").oninput=()=>{const v=$("e-title").value;if(v)ed.title=v;else delete ed.title;dirtyEd()};
-$("e-life").oninput=()=>{const v=$("e-life").value;if(v)ed.lifetime=Number(v);else delete ed.lifetime;dirtyEd()};
-function dirtyEd(){const m=$("e-msg");m.textContent="Unpublished changes";m.classList.remove("err");syncJson()}
-function syncJson(){$("e-json").value=JSON.stringify(ed,null,1);schedule()}
-function renderPreview(){if(!ed||$("editor").hidden)return;const t=themeCols(),dev=$("e-dev");dev.style.background=t.bg;dev.innerHTML=drawScreen(t,ed);fit(dev)}
-$("e-json-apply").onclick=()=>{try{const v=JSON.parse($("e-json").value);if(!v||!Array.isArray(v.widgets))throw new Error('it needs a "widgets" list');ed=v;$("e-title").value=ed.title||"";$("e-life").value=ed.lifetime||"";drawWidgets();dirtyEd()}catch(e){const m=$("e-msg");m.textContent="JSON not applied: "+e.message;m.classList.add("err")}};
-$("e-copy").onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(ed));toast("JSON copied")}catch(e){$("e-json").select()}};
-$("e-cancel").onclick=()=>{$("editor").hidden=true;ed=null};
-$("e-publish").onclick=async()=>{
-  const name=$("e-name").value.trim().toLowerCase();
-  if(!/^[a-z0-9_-]{1,24}$/.test(name)){$("e-name-err").textContent="Use 1 to 24 characters: a to z, 0 to 9, - and _.";$("e-name").focus();return}
-  $("e-name-err").textContent="";$("e-publish").disabled=true;
-  try{await api("PUT","/api/screens/"+encodeURIComponent(name),ed);screens[name]=JSON.parse(JSON.stringify(ed));$("e-name").disabled=true;$("e-head").textContent="Edit "+name;$("e-msg").textContent="Published";toast("Published "+name);etag="";poll()}
-  catch(e){const m=$("e-msg");m.textContent=e.message;m.classList.add("err")}
-  finally{$("e-publish").disabled=false}
+$("e-props").addEventListener("change",e=>{const el=e.target;if(el.dataset.t==="n"&&el.type==="text"&&!isPh(el.value))props();if(el.dataset.span)props()});
+$("e-props").addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;const w=ed.widgets[selW],d=b.dataset;
+  if(d.pk){openPk(b);return}
+  if(d.up!=null){upOpen();return}
+  if(d.icdel){if(confirm(`Delete the icon "${d.icdel}" from the device? Screens using it show an empty square.`))api("DELETE","/api/icons/"+encodeURIComponent(d.icdel)).then(()=>{delete OWN[d.icdel];props();schedule()},err=>msg(err.message,1));return}
+  if(d.set){if(d.v===d.d)delete w[d.set];else w[d.set]=d.v}
+  else if(d.cp)setP(w,d.cp,d.col||undefined);
+  else if(d.ic)w.icon=d.ic;
+  else if(d.add){const a=getP(w,d.add)||[];a.push(d.add==="values"?(a.length?a[a.length-1]:0):d.add==="zones"?{to:100,color:"green"}:{label:"",value:""});setP(w,d.add,a)}
+  else if(d.rm){const p=d.rm.split("."),a=getP(w,p.slice(0,-1).join("."));a.splice(+p.pop(),1);if(p[0]==="zones"&&!a.length)delete w.zones}
+  else if(d.vlist!=null)w.values=[0];
+  else return;
+  props();changed();
+});
+$("e-samples").addEventListener("input",e=>{const k=e.target.dataset.sk;if(k==null)return;if(e.target.value.trim())SMP[k]=e.target.value;else delete SMP[k];saveSmp();schedule()});
+
+// The value picker next to text and number fields.
+let pkT=null,lastF=null;document.addEventListener("focusin",e=>{if(e.target.matches("input,textarea"))lastF=e.target});
+function openPk(b){const el=b.parentElement.querySelector("input,textarea"),pop=$("pk"),r=b.getBoundingClientRect();pkT={p:b.dataset.pk,el,f:lastF===el};pop.hidden=false;pop.style.top=Math.max(8,Math.min(r.bottom+4,innerHeight-330))+"px";pop.style.left=Math.max(8,Math.min(r.right-290,innerWidth-298))+"px";$("pk-q").value="";pkList();$("pk-q").focus()}
+function pkList(){
+  const q=$("pk-q").value.trim().toLowerCase(),k0=q.split(":")[0],B=(settings&&settings.bindings)||{};
+  const ks=[...new Set([...Object.keys(VALS),...Object.keys(B),...keysOf(ed),...Object.keys(SMP)])].filter(k=>k.includes(k0)).sort((a,b)=>a.startsWith("sys.")-b.startsWith("sys.")||a.localeCompare(b));
+  const show=k=>VALS[k]!=null?vstr(VALS[k]):SMP[k]?"sample: "+SMP[k]:"no value yet";
+  $("pk-l").innerHTML=ks.map(k=>`<button data-k="${esc(k)}"><code>${esc(k)}</code><span>${esc(show(k))}</span></button>`).join("")+(/^[a-z0-9_.-]{1,24}(:\.[0-6])?$/.test(q)&&!ks.includes(q)?`<button data-k="${esc(k0)}">New key <code>${esc(q)}</code></button>`:"")||'<p class="muted small">Type a key: a to z, 0 to 9, dot, dash, underscore.</p>';
+}
+function pkIns(k){
+  const{p,el,f}=pkT,dec=($("pk-q").value.match(/:\.[0-6]$/)||[""])[0],ph="{"+k+dec+"}",root=p[0]==="!",o=root?ed:ed.widgets[selW],path=p.replace("!","");
+  let v=ph;if(el&&(el.type==="text"||el.tagName==="TEXTAREA")&&path!=="values"&&el.value.trim()&&isNaN(+el.value)){const a=f?el.selectionStart:el.value.length,b=f?el.selectionEnd:a;v=el.value.slice(0,a)+ph+el.value.slice(b)}
+  setP(o,path,v);$("pk").hidden=true;if(root)$("e-title").value=ed.title;else props();changed();
+}
+$("pk-q").oninput=pkList;
+$("pk-q").onkeydown=e=>{if(e.key==="Enter"){const b=$("pk-l").querySelector("button");if(b)pkIns(b.dataset.k)}else if(e.key==="Escape")$("pk").hidden=true};
+$("pk-l").onclick=e=>{const b=e.target.closest("button");if(b)pkIns(b.dataset.k)};
+$("e-title").parentElement.querySelector("[data-pk]").onclick=e=>openPk(e.currentTarget);
+document.addEventListener("pointerdown",e=>{if(!$("pk").hidden&&!e.target.closest("#pk,[data-pk]"))$("pk").hidden=true});
+
+// Upload an icon: a picture made 1-bit at the chosen size.
+let upImg=null,upSz=24;
+function upOpen(){upImg=null;$("u-file").value="";$("u-name").value="";$("u-err").textContent="";upDraw();$("icdlg").showModal()}
+function upBits(){
+  const cv=$("u-cv"),x=cv.getContext("2d",{willReadFrequently:true}),th=+$("u-th").value,inv=$("u-inv").checked,bpr=Math.ceil(upSz/8),by=new Uint8Array(bpr*upSz);
+  cv.width=cv.height=upSz;x.clearRect(0,0,upSz,upSz);if(!upImg)return null;
+  const s=Math.min(upSz/upImg.width,upSz/upImg.height),w=upImg.width*s,h=upImg.height*s;x.drawImage(upImg,(upSz-w)/2,(upSz-h)/2,w,h);
+  const d=x.getImageData(0,0,upSz,upSz).data,o=x.createImageData(upSz,upSz);
+  for(let i=0;i<upSz*upSz;i++){const a=d[i*4+3],l=d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114,on=a>=128&&((l<th)!==inv);if(on)by[(i/upSz|0)*bpr+((i%upSz)>>3)]|=128>>(i%upSz&7);o.data[i*4+3]=on?255:0}
+  x.putImageData(o,0,0);return{w:upSz,h:upSz,bits:[...by].map(b=>b.toString(16).padStart(2,"0")).join("").toUpperCase()};
+}
+function upDraw(){for(const b of $("u-size").children)b.setAttribute("aria-pressed",String(+b.textContent===upSz));upBits()}
+$("u-size").onclick=e=>{const b=e.target.closest("button");if(b){upSz=+b.textContent;upDraw()}};
+$("u-th").oninput=$("u-inv").onchange=upDraw;
+$("u-file").onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();i.onload=()=>{upImg=i;upDraw();URL.revokeObjectURL(i.src)};i.onerror=()=>{$("u-err").textContent="That file is not a picture this browser can read."};i.src=URL.createObjectURL(f);if(!$("u-name").value)$("u-name").value=f.name.replace(/\.[^.]*$/,"").toLowerCase().replace(/[^a-z0-9_-]+/g,"-").slice(0,24)};
+$("u-cancel").onclick=()=>$("icdlg").close();
+$("u-ok").onclick=async()=>{
+  const n=$("u-name").value.trim(),o=upBits();
+  if(!o)return $("u-err").textContent="Choose a picture first.";
+  if(!/^[a-z0-9_-]{1,24}$/.test(n)||IC[n])return $("u-err").textContent=IC[n]?"A built-in icon has that name.":"Use 1 to 24 characters: a to z, 0 to 9, - and _.";
+  try{await api("PUT","/api/icons/"+n,o);OWN[n]=o;$("icdlg").close();const w=ed&&ed.widgets[selW];if(w&&"icon" in w||w&&w.type==="icon"){w.icon=n;changed()}props();toast("Icon saved")}catch(err){$("u-err").textContent=err.message}
 };
-$("s-new").onclick=()=>openEditor(null);
-$("s-list").addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
-  if(b.dataset.edit)openEditor(b.dataset.edit);
-  else if(b.dataset.show){await act("/api/view",{view:b.dataset.show});location.hash="#overview"}
-  else if(b.dataset.sdel&&confirm(`Delete the screen "${b.dataset.sdel}"? It is removed from the device and the broker.`)){try{await api("DELETE","/api/screens/"+encodeURIComponent(b.dataset.sdel));delete screens[b.dataset.sdel];toast("Deleted");schedule()}catch(err){toast(err.message)}}
+
+$("e-json-apply").onclick=()=>{try{const v=JSON.parse($("e-json").value);if(!v||!Array.isArray(v.widgets))throw new Error('it needs a "widgets" list');ed=clean(v);delete ed.lifetime;selW=Math.min(Math.max(selW,0),ed.widgets.length-1);$("e-title").value=ed.title||"";smpK="";drawEd();changed()}catch(e){msg("JSON not applied: "+e.message,1)}};
+$("e-copy").onclick=()=>copy(JSON.stringify(ed));
+$("e-cancel").onclick=closeEd;
+$("e-save").onclick=async()=>{
+  const name=edName||$("e-name").value.trim().toLowerCase(),err=s=>{$("e-name-err").textContent=s;$("e-name").focus()};
+  if(!edName){if(!/^[a-z0-9_-]{1,24}$/.test(name))return err("Use 1 to 24 characters: a to z, 0 to 9, - and _.");if(BUILT.includes(name)||name==="info")return err(`"${name}" is a built-in page. Choose another name.`);if(screens[name]&&!confirm(`A screen called "${name}" exists. Replace it?`))return}
+  $("e-save").disabled=true;
+  try{const r=await api("PUT","/api/screens/"+encodeURIComponent(name),ed);screens[name]=JSON.parse(JSON.stringify(ed));if(!edName){edName=name;saveSmp()}edDirty=false;$("e-name").value=name;$("e-name").disabled=true;edHead();
+    msg(`Saved on the device. Screens use ${r.saved_bytes} of ${r.saved_max} bytes.`);if(BUILT.includes(name))loadDefaults();etag="";poll()}
+  catch(e){msg("Not saved: "+e.message,1);const m=/widget (\d+)/.exec(e.message);if(m&&ed.widgets[m[1]-1]){selW=m[1]-1;drawList();props();schedule()}}
+  finally{$("e-save").disabled=false}
+};
+async function delScreen(n){
+  const b=BUILT.includes(n);if(!confirm(b?`Reset ${n} to the built-in page? Your version is removed.`:`Delete the screen "${n}"? It is removed from the device and the broker.`))return false;
+  try{await api("DELETE","/api/screens/"+encodeURIComponent(n));delete screens[n];if(b)await loadDefaults();toast(b?"Reset to default":"Deleted");etag="";poll();$("s-list").dataset.k="";schedule();return true}catch(e){toast(e.message);return false}
+}
+$("e-del").onclick=async()=>{const n=edName;edDirty=false;if(!await delScreen(n))return;if(BUILT.includes(n)&&DEFS){openEditor(n,DEFS[n].default);msg("Reset to the built-in page")}else closeEd()};
+async function editScreen(n){if(BUILT.includes(n)&&!screens[n]){if(!DEFS)await loadDefaults();if(!DEFS||!DEFS[n])return toast("The built-in layout could not be loaded")}openEditor(n,screens[n]||DEFS[n].default)}
+$("s-new").onclick=()=>openEditor(null,null);
+$("s-list").addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+  if(d.edit)editScreen(d.edit);
+  else if(d.show){await act("/api/view",{view:d.show});location.hash="#overview"}
+  else if(d.sdel)delScreen(d.sdel);
+  else if(d.hide){const H=(settings&&settings.hidden)||[],next=H.includes(d.hide)?H.filter(x=>x!==d.hide):[...H,d.hide];try{settings=await api("PUT","/api/settings",{hidden:next});fillForms();schedule();etag="";poll()}catch(e){toast(e.message)}}
 });
+function renderScreensList(){
+  $("s-topic").textContent=(S.mqtt_prefix||"herald")+"/data/value/<key>";
+  const H=(settings&&settings.hidden)||[],key=JSON.stringify([screens,H]),el=$("s-list");if(el.dataset.k===key)return;el.dataset.k=key;
+  const mine=Object.keys(screens).filter(n=>!BUILT.includes(n)).sort(),row=(n,t,sub,b,del)=>`<li><div class="grow"><div class="t">${t}</div><div class="sub">${sub}</div></div>${b?`<button data-hide="${esc(n)}">${H.includes(n)?"Switch on":"Switch off"}</button>`:""}<button data-show="${esc(n)}"${H.includes(n)?" disabled":""}>Show</button><button data-edit="${esc(n)}">Edit</button>${del?`<button class="danger" data-sdel="${esc(n)}">${b?"Reset to default":"Delete"}</button>`:""}</li>`;
+  el.innerHTML=BUILT.map(n=>row(n,cap(n)+'<span class="tag">built-in</span>',(H.includes(n)?"Switched off, ":"")+(screens[n]?"Edited":"Default"),1,!!screens[n])).join("")+mine.map(n=>{const s=screens[n]||{},k=(s.widgets||[]).length;return row(n,esc(s.title||n),`${esc(n)}, ${k} ${k===1?"widget":"widgets"}${s.grid?`, ${s.grid.cols}×${s.grid.rows} grid`:""}`,0,1)}).join("");
+}
+let vKey="";
+function renderValues(){
+  const B=(settings&&settings.bindings)||{},P=S.mqtt_prefix||"herald",ks=[...new Set([...Object.keys(VALS),...Object.keys(B)])].sort((a,b)=>a.startsWith("sys.")-b.startsWith("sys.")||a.localeCompare(b)),key=JSON.stringify([VALS,B,P]);
+  if(vKey===key)return;vKey=key;
+  $("v-list").innerHTML=ks.map(k=>{const sys=k.startsWith("sys."),b=B[k],v=VALS[k],t=`${P}/data/value/${k}`;return`<li><div class="grow"><div class="t"><code>${esc(k)}</code> ${v!=null?esc(vstr(v)):'<span class="muted">no value yet</span>'}</div><div class="sub">${sys?"From the device itself, read only":b?`Bound to ${esc(b.topic)}${b.field?", field "+esc(b.field):""}`:"Published on "+esc(t)}</div></div>${sys?"":b?`<button data-bedit="${esc(k)}">Edit</button><button class="icon danger" data-bdel="${esc(k)}" aria-label="Remove the binding of ${esc(k)}">&times;</button>`:`<button data-copy="${esc(t)}">Copy topic</button><button data-bedit="${esc(k)}">Bind</button>`}</li>`}).join("")||'<li class="empty">No values yet.</li>';
+}
+async function saveBind(b){$("b-err").textContent="";try{settings=await api("PUT","/api/settings",{bindings:b});fillForms();vKey="";toast("Saved");loadValues();return true}catch(e){$("b-err").textContent=e.message}}
+$("v-list").addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset,B={...((settings&&settings.bindings)||{})};
+  if(d.copy)copy(d.copy);
+  else if(d.bedit){const x=B[d.bedit]||{};$("b-key").value=d.bedit;$("b-topic").value=x.topic||"";$("b-field").value=x.field||"";$("b-topic").focus()}
+  else if(d.bdel&&confirm(`Stop feeding ${d.bdel} from ${B[d.bdel].topic}?`)){delete B[d.bdel];saveBind(B)}
+});
+$("b-save").onclick=async()=>{
+  const k=$("b-key").value.trim(),t=$("b-topic").value.trim(),f=$("b-field").value.trim(),B={...((settings&&settings.bindings)||{})};
+  if(!/^[a-z0-9_.-]{1,24}$/.test(k)||k.startsWith("sys."))return $("b-err").textContent="The key needs 1 to 24 characters: a to z, 0 to 9, dot, dash, underscore; not sys.";
+  if(!t||/[#+]/.test(t))return $("b-err").textContent="Give one topic, without # or +.";
+  B[k]=f?{topic:t,field:f}:{topic:t};if(await saveBind(B))["b-key","b-topic","b-field"].forEach(i=>$(i).value="");
+};
 
 // Actions
 async function act(path,body){try{await api("POST",path,body)}catch(e){toast(e.message);return}etag="";setTimeout(poll,60)}
@@ -786,11 +1086,12 @@ function route(){
   page=PAGES.some(p=>p[0]===want)?want:"overview";
   for(const s of document.querySelectorAll("[data-page]"))s.hidden=s.dataset.page!==page;
   for(const a of document.querySelectorAll("[data-nav]")){if(a.dataset.nav===page)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")}
-  $("save-msg").classList.remove("err");updateDirty();refKey="";logT=0;$("s-list").dataset.k="";schedule();
+  $("save-msg").classList.remove("err");updateDirty();refKey="";logT=0;$("s-list").dataset.k="";vKey="";document.querySelector("main").classList.toggle("wide",page==="screens"&&!!ed);if(page==="screens"){loadDefaults();loadIcons();valT=0}schedule();
 }
 addEventListener("hashchange",route);
+addEventListener("resize",schedule);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)poll()});
-addEventListener("beforeunload",e=>{const sec=curSec();if(settings&&sec&&sec.hasAttribute("data-form")&&Object.keys(diff(sec)).length){e.preventDefault();e.returnValue=""}});
+addEventListener("beforeunload",e=>{const sec=curSec();if(ed&&edDirty||settings&&sec&&sec.hasAttribute("data-form")&&Object.keys(diff(sec)).length){e.preventDefault();e.returnValue=""}});
 route();loadSettings();poll();setInterval(poll,5000);
 // The clock and countdowns tick here between polls.
 setInterval(()=>{if(!document.hidden&&(page==="overview"||(page==="screens"&&ed)))schedule()},1000);
