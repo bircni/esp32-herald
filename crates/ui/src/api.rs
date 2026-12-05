@@ -184,6 +184,7 @@ impl Transport for Http {
             ("GET", "/api/items") => Ok(Command::GetItems),
             ("DELETE", "/api/items") => Ok(Command::ClearItems),
             ("GET", "/api/screens") => Ok(Command::GetScreens),
+            ("GET", "/api/values") => Ok(Command::GetValues),
             ("GET", "/api/log") => Ok(Command::GetLog),
             ("POST", "/api/restart") => Ok(Command::Restart),
             ("POST", OTA_PATH) => Err(reject(
@@ -232,16 +233,32 @@ impl Transport for Http {
             (
                 _,
                 "/api/settings" | "/api/items" | "/api/view" | "/api/wifi" | "/api/state"
-                | "/api/tap" | "/api/swipe" | "/api/weather" | "/api/screens" | "/api/log"
-                | "/api/restart" | "/api/display" | OTA_PATH,
+                | "/api/tap" | "/api/swipe" | "/api/weather" | "/api/screens" | "/api/values"
+                | "/api/log" | "/api/restart" | "/api/display" | OTA_PATH,
             ) => Err(reject(405, "method not allowed")),
             _ => Err(reject(404, "not found")),
         }
     }
 }
 
-/// Routes with a name in the path: `/api/items/<id>`, `/api/screens/<name>`.
+/// Routes with a name in the path: `/api/items/<id>`, `/api/values/<key>`,
+/// `/api/screens/<name>`.
 fn decode_resource(req: &Request<'_>, path: &str) -> Option<Result<Command, Rejection>> {
+    if let Some(key) = path.strip_prefix("/api/values/") {
+        return Some(match req.method {
+            "PUT" | "POST" => crate::values::parse_reading(req.body)
+                .map_err(|e| reject(400, e))
+                .map(|reading| Command::SetValue {
+                    key: key.into(),
+                    reading: Some(reading),
+                }),
+            "DELETE" => Ok(Command::SetValue {
+                key: key.into(),
+                reading: None,
+            }),
+            _ => Err(reject(405, "method not allowed")),
+        });
+    }
     if let Some(id) = path.strip_prefix("/api/items/") {
         return Some(match req.method {
             "PUT" | "POST" => check_item_id(id).and_then(|()| {
@@ -490,6 +507,33 @@ mod tests {
         assert_eq!(
             get(&mut a, &env(0), "/mqtt", None).header("Location"),
             Some("/#connections")
+        );
+    }
+
+    #[test]
+    fn values_over_http() {
+        let mut a = app();
+        let screen = r#"{"widgets":[{"type":"gauge","label":"Battery","value":"{battery}"}]}"#;
+        assert_eq!(call(&mut a, 0, "PUT", "/api/screens/power", screen).0, 200);
+        let (_, values) = call(&mut a, 0, "GET", "/api/values", "");
+        assert_eq!(
+            values,
+            serde_json::json!({"battery": null}),
+            "used, not set"
+        );
+        let body = r#"{"value": 64, "unit": "%"}"#;
+        assert_eq!(call(&mut a, 0, "PUT", "/api/values/battery", body).0, 200);
+        let (_, values) = call(&mut a, 0, "GET", "/api/values", "");
+        assert_eq!(values["battery"]["value"], 64);
+        assert_eq!(
+            call(&mut a, 0, "PUT", "/api/values/x", "{\"nope\":1}").0,
+            400
+        );
+        assert_eq!(call(&mut a, 0, "DELETE", "/api/values/battery", "").0, 200);
+        let (_, screens) = call(&mut a, 0, "GET", "/api/screens", "");
+        assert_eq!(
+            screens["power"]["widgets"][0]["value"], "{battery}",
+            "screens come back as sent, placeholders and all"
         );
     }
 

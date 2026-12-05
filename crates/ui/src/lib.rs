@@ -22,6 +22,7 @@ pub mod profile;
 pub mod screen;
 pub mod theme;
 pub mod touch;
+pub mod values;
 pub mod vector;
 pub mod views;
 pub mod weather;

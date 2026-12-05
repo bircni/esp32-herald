@@ -1,6 +1,8 @@
 //! The application: owns all state, reacts to touch and API calls, and
 //! repaints only the screen regions whose content changed.
 
+use serde_json::Value;
+
 use crate::{
     action::Action,
     feed::{Feed, Item},
@@ -10,9 +12,10 @@ use crate::{
         ViewId,
     },
     profile::Profile,
-    screen::{Screen, Screens},
+    screen::Screens,
     theme::Theme,
     touch::{Fed, Touch},
+    values::{Reading, Values},
     views,
     weather::{self, Weather},
 };
@@ -47,6 +50,8 @@ pub struct App {
     /// When the weather was last set, to drop it once stale.
     weather_ms: u64,
     pub(crate) screens: Screens,
+    /// Readings that fill the screens' placeholders.
+    values: Values,
     /// Night mode applies right now (updated every tick).
     night_now: bool,
     /// Night mode applies and nothing has lit the screen (every tick).
@@ -87,6 +92,7 @@ impl App {
             weather: None,
             weather_ms: 0,
             screens: Screens::default(),
+            values: Values::default(),
             night_now: false,
             night_dim: false,
             night_wake_until_ms: 0,
@@ -263,12 +269,32 @@ impl App {
         self.menu_open = false;
     }
 
-    /// Adds or replaces a custom screen.
+    /// Adds or replaces a custom screen, from its template (the JSON as
+    /// sent, placeholders and all).
     ///
     /// # Errors
     /// When the screen is invalid or all slots are taken.
-    pub fn put_screen(&mut self, name: &str, screen: Screen, now_ms: u64) -> Result<(), String> {
-        self.screens.put(name, screen, now_ms).map(|_| ())
+    pub fn put_screen(&mut self, name: &str, template: Value, now_ms: u64) -> Result<(), String> {
+        self.screens
+            .put(name, template, &self.values, now_ms)
+            .map(|_| ())
+    }
+
+    #[must_use]
+    pub const fn values(&self) -> &Values {
+        &self.values
+    }
+
+    /// Sets or, with `None`, removes a value, and fills the screens that
+    /// use it again.
+    ///
+    /// # Errors
+    /// When the key is invalid or the store is full.
+    pub fn set_value(&mut self, key: &str, reading: Option<Reading>) -> Result<(), String> {
+        if self.values.set(key, reading)? {
+            self.screens.refill(key, &self.values);
+        }
+        Ok(())
     }
 
     pub fn remove_screen(&mut self, name: &str) -> bool {

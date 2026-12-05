@@ -16,7 +16,7 @@ use crate::{
     gesture::Gesture,
     logbuf,
     model::{Effect, Env, NetState, Settings},
-    screen::Screen,
+    values::Reading,
     views::icons::Symbol,
     weather,
 };
@@ -61,12 +61,19 @@ pub enum Command {
     /// published retained on MQTT, for screens that came in over HTTP.
     PutScreen {
         name: String,
-        screen: Screen,
+        /// The JSON as sent; its text may hold placeholders.
+        screen: Value,
         publish: bool,
     },
     DeleteScreen {
         name: String,
         publish: bool,
+    },
+    GetValues,
+    /// Sets a value; `None` removes it.
+    SetValue {
+        key: String,
+        reading: Option<Reading>,
     },
     /// The recent log lines.
     GetLog,
@@ -90,6 +97,7 @@ impl Command {
                 | Self::GetSettings
                 | Self::GetItems
                 | Self::GetScreens
+                | Self::GetValues
                 | Self::GetLog
         )
     }
@@ -240,6 +248,11 @@ pub fn execute(app: &mut App, env: &Env, command: Command) -> Result<Reply, Reje
         Command::PatchSettings(patch) => return patch_settings(app, patch).map(Reply::Json),
         Command::GetItems => return Ok(Reply::Json(items_json(app, env))),
         Command::GetScreens => return Ok(Reply::Json(screens_json(app))),
+        Command::GetValues => return Ok(Reply::Json(values_json(app))),
+        Command::SetValue { key, reading } => {
+            app.set_value(&key, reading).map_err(|e| reject(400, e))?;
+            ok()
+        }
         Command::PutItem { id, item } => put_item(app, env, id, &item)?,
         Command::DeleteItem(id) => {
             if !app.remove_item(&id) {
@@ -291,18 +304,7 @@ pub fn execute(app: &mut App, env: &Env, command: Command) -> Result<Reply, Reje
             name,
             screen,
             publish,
-        } => {
-            let payload = publish.then(|| serde_json::to_string(&screen).unwrap_or_default());
-            app.put_screen(&name, screen, env.now_ms)
-                .map_err(|e| reject(400, e))?;
-            if let Some(payload) = payload {
-                app.push_effect(Effect::PublishScreen {
-                    name,
-                    payload: Some(payload),
-                });
-            }
-            ok()
-        }
+        } => put_screen(app, env, name, screen, publish)?,
         // Idempotent: clearing a screen on the broker echoes back here.
         Command::DeleteScreen { name, publish } => {
             app.remove_screen(&name);
@@ -322,6 +324,25 @@ pub fn execute(app: &mut App, env: &Env, command: Command) -> Result<Reply, Reje
         Command::Nothing => ok(),
     };
     Ok(Reply::Json(json!({ "ok": done })))
+}
+
+fn put_screen(
+    app: &mut App,
+    env: &Env,
+    name: String,
+    template: Value,
+    publish: bool,
+) -> Result<Value, Rejection> {
+    let payload = publish.then(|| template.to_string());
+    app.put_screen(&name, template, env.now_ms)
+        .map_err(|e| reject(400, e))?;
+    if let Some(payload) = payload {
+        app.push_effect(Effect::PublishScreen {
+            name,
+            payload: Some(payload),
+        });
+    }
+    Ok(ok())
 }
 
 fn patch_settings(app: &mut App, patch: Map<String, Value>) -> Result<Value, Rejection> {
@@ -445,9 +466,30 @@ pub fn screens_json(app: &App) -> Value {
         .ordered()
         .into_iter()
         .filter_map(|slot| screens.get(slot))
-        .map(|e| (e.name.clone(), json!(e.screen)))
+        .map(|e| (e.name.clone(), e.template.clone()))
         .collect::<Map<String, Value>>()
         .into()
+}
+
+/// Every value, and every key the screens use but nothing has set yet
+/// (as `null`), so the web app can show what is missing.
+#[must_use]
+pub fn values_json(app: &App) -> Value {
+    let mut out: Map<String, Value> = app
+        .screens()
+        .keys()
+        .into_iter()
+        .map(|k| (k, Value::Null))
+        .collect();
+    for (key, r) in app.values().iter() {
+        let v = if r.unit.is_empty() {
+            r.value.clone()
+        } else {
+            json!({ "value": r.value, "unit": r.unit })
+        };
+        out.insert(key.clone(), v);
+    }
+    out.into()
 }
 
 /// One decimal place, without the noise of an `f32` widened to `f64`

@@ -13,6 +13,7 @@
 //! | Topic                       | Payload                              |
 //! |-----------------------------|--------------------------------------|
 //! | `<prefix>/data/item/<id>`   | item JSON as for HTTP; empty removes |
+//! | `<prefix>/data/value/<key>` | a value for screens' placeholders, see [`crate::values`]; empty removes |
 //! | `<prefix>/data/screen/<name>` | custom screen JSON; empty removes  |
 //! | `<prefix>/data/weather`     | weather JSON, see [`crate::weather::Pushed`]; empty removes |
 //! | `<prefix>/cmd/clear`        | anything: empties the feed           |
@@ -26,7 +27,8 @@
 //!
 //! From the device, under `<prefix>/state/`: `status` (`online`,
 //! or `offline` as last will; the only retained one), `state`, `settings`
-//! and `screen` (each published when it changes), `error` (why a message
+//! `screen` and `values` (each published when it changes; `values` names
+//! every key the screens use and whether it has a value), `error` (why a message
 //! was rejected, see [`error_payload`]) and `log` (warnings and errors).
 
 use serde::Deserialize;
@@ -75,10 +77,11 @@ impl Config {
     }
 
     #[must_use]
-    pub fn subscriptions(&self) -> [String; 4] {
+    pub fn subscriptions(&self) -> [String; 5] {
         let p = &self.prefix;
         [
             format!("{p}/data/item/+"),
+            format!("{p}/data/value/+"),
             format!("{p}/data/screen/+"),
             format!("{p}/data/weather"),
             format!("{p}/cmd/+"),
@@ -188,6 +191,17 @@ impl Transport for Mqtt {
                 item: parse_item(msg.payload)?,
             });
         }
+        if let Some(key) = topic.strip_prefix("data/value/") {
+            let reading = if blank {
+                None
+            } else {
+                Some(crate::values::parse_reading(msg.payload).map_err(|e| reject(400, e))?)
+            };
+            return Ok(Command::SetValue {
+                key: key.into(),
+                reading,
+            });
+        }
         if let Some(name) = topic.strip_prefix("data/screen/") {
             return Ok(if blank {
                 Command::DeleteScreen {
@@ -197,7 +211,7 @@ impl Transport for Mqtt {
             } else {
                 Command::PutScreen {
                     name: name.into(),
-                    screen: parse_json(msg.payload)?,
+                    screen: parse_json::<Value>(msg.payload)?,
                     // Already on the broker.
                     publish: false,
                 }
@@ -258,10 +272,12 @@ pub enum Report {
     Settings,
     /// The name of the view or custom screen on the display.
     Screen,
+    /// Every key the screens use, and whether it has a value.
+    Values,
 }
 
 impl Report {
-    pub const ALL: [Self; 3] = [Self::State, Self::Settings, Self::Screen];
+    pub const ALL: [Self; 4] = [Self::State, Self::Settings, Self::Screen, Self::Values];
 
     #[must_use]
     pub const fn name(self) -> &'static str {
@@ -269,6 +285,7 @@ impl Report {
             Self::State => "state",
             Self::Settings => "settings",
             Self::Screen => "screen",
+            Self::Values => "values",
         }
     }
 
@@ -306,6 +323,18 @@ impl Report {
                 settings.to_string()
             }
             Self::Screen => app.view_name(app.view()),
+            Self::Values => {
+                let values = app.values();
+                app.screens()
+                    .keys()
+                    .into_iter()
+                    .map(|k| {
+                        let set = values.get(&k).is_some();
+                        (k, Value::Bool(set))
+                    })
+                    .collect::<Value>()
+                    .to_string()
+            }
         }
     }
 }
@@ -471,6 +500,24 @@ mod tests {
     }
 
     #[test]
+    fn values_fill_screens_and_are_reported() {
+        let mut a = app();
+        let screen = r#"{"widgets":[{"type":"value","label":"Solar","value":"{solar}"}]}"#;
+        send(&mut a, 0, "home/herald/data/screen/power", screen).unwrap();
+        let env = Env::default();
+        assert_eq!(Report::Values.payload(&a, &env), r#"{"solar":false}"#);
+        send(&mut a, 0, "home/herald/data/value/solar", "3.2").unwrap();
+        assert_eq!(Report::Values.payload(&a, &env), r#"{"solar":true}"#);
+        let slot = a.screens().slot("power").unwrap();
+        let shown = &a.screens().get(slot).unwrap().screen.widgets[0];
+        assert!(matches!(shown, crate::screen::Widget::Value { value, .. } if value == "3.2"));
+        send(&mut a, 0, "home/herald/data/value/solar", "").unwrap();
+        assert_eq!(Report::Values.payload(&a, &env), r#"{"solar":false}"#);
+        let err = send(&mut a, 0, "home/herald/data/value/Bad", "1").unwrap_err();
+        assert_eq!(err.status, 400);
+    }
+
+    #[test]
     fn settings_by_topic_ignore_the_http_token() {
         let mut a = app();
         send(
@@ -583,6 +630,7 @@ mod tests {
             c.subscriptions(),
             [
                 "herald/data/item/+",
+                "herald/data/value/+",
                 "herald/data/screen/+",
                 "herald/data/weather",
                 "herald/cmd/+",
@@ -627,7 +675,11 @@ mod tests {
         assert_eq!(due[1].1, "forecast");
 
         reporter.reset();
-        assert_eq!(reporter.due(&a, &env).len(), 3, "again after reconnecting");
+        assert_eq!(
+            reporter.due(&a, &env).len(),
+            Report::ALL.len(),
+            "again after reconnecting"
+        );
     }
 
     #[test]

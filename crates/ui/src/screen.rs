@@ -3,12 +3,20 @@
 //! They arrive as retained MQTT messages (`<prefix>/data/screen/<name>`) or over
 //! HTTP, live in RAM, and join navigation and rotation next to the built-in
 //! views. See [`Screen`] for the format.
+//!
+//! A screen is kept as its template, the JSON as sent, whose text may hold
+//! placeholders (see [`crate::values`]); what is drawn is the template
+//! filled with the current values, filled again when one of them changes.
+
+use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{
     color::Color,
     de::{number, number_f32, numbers, opt_number, opt_number_f32, text},
+    values::{self, MISSING, Values},
     views::icons::Symbol,
 };
 
@@ -358,6 +366,11 @@ fn check_rows(rows: &[Row]) -> Result<(), String> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub name: String,
+    /// The JSON as sent, with its placeholders.
+    pub template: Value,
+    /// The keys its placeholders use.
+    pub keys: BTreeSet<String>,
+    /// The template filled with the current values: what is drawn.
     pub screen: Screen,
     /// When it disappears, from `lifetime`.
     pub until_ms: Option<u64>,
@@ -380,7 +393,13 @@ impl Screens {
     /// # Errors
     /// When the name is invalid, the screen breaks a limit or all slots are
     /// taken.
-    pub fn put(&mut self, name: &str, screen: Screen, now_ms: u64) -> Result<u8, String> {
+    pub fn put(
+        &mut self,
+        name: &str,
+        template: Value,
+        values: &Values,
+        now_ms: u64,
+    ) -> Result<u8, String> {
         if !valid_name(name) {
             return Err(format!(
                 "screen name must be 1..={NAME_MAX} characters of a-z, 0-9, '-', '_'"
@@ -391,7 +410,8 @@ impl Screens {
                 "{name:?} is taken by a built-in view; pick another name"
             ));
         }
-        screen.validate()?;
+        check_template(&template)?;
+        let screen = resolve(&template, values)?;
         let until_ms = screen.lifetime.map(|s| now_ms + u64::from(s) * 1000);
         let slot = match self.slot(name) {
             Some(slot) => slot,
@@ -402,12 +422,13 @@ impl Screens {
                 .ok_or_else(|| format!("at most {MAX_SCREENS} screens; remove one first"))?
                 as u8,
         };
-        let key = crate::gfx::str_key(&serde_json::to_string(&screen).unwrap_or_default());
         let entry = Entry {
             name: name.to_owned(),
+            keys: values::keys(&template),
+            template,
+            key: content_key(&screen),
             screen,
             until_ms,
-            key,
         };
         let cell = &mut self.slots[usize::from(slot)];
         if cell.as_ref() != Some(&entry) {
@@ -424,6 +445,35 @@ impl Screens {
         self.slots[usize::from(slot)] = None;
         self.rev += 1;
         true
+    }
+
+    /// Fills the screens that use `key` again, after its value changed.
+    pub fn refill(&mut self, key: &str, values: &Values) {
+        for entry in self.slots.iter_mut().flatten() {
+            if !entry.keys.contains(key) {
+                continue;
+            }
+            // Checked on arrival; values cannot make a template invalid,
+            // only widgets fall back to a dash.
+            let Ok(screen) = resolve(&entry.template, values) else {
+                continue;
+            };
+            if screen != entry.screen {
+                entry.key = content_key(&screen);
+                entry.screen = screen;
+                self.rev += 1;
+            }
+        }
+    }
+
+    /// Every key the screens use.
+    #[must_use]
+    pub fn keys(&self) -> BTreeSet<String> {
+        self.slots
+            .iter()
+            .flatten()
+            .flat_map(|e| e.keys.iter().cloned())
+            .collect()
     }
 
     /// Drops screens whose lifetime ran out.
@@ -469,6 +519,148 @@ impl Screens {
     #[must_use]
     pub const fn rev(&self) -> u64 {
         self.rev
+    }
+}
+
+/// Hash of what is drawn, for redraw keys.
+fn content_key(screen: &Screen) -> i64 {
+    crate::gfx::str_key(&serde_json::to_string(screen).unwrap_or_default())
+}
+
+/// The parts of a screen besides its widgets.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Head {
+    #[serde(default, deserialize_with = "text")]
+    title: String,
+    #[serde(default, deserialize_with = "opt_number")]
+    lifetime: Option<u32>,
+}
+
+fn parts(template: &Value) -> Result<(Value, &[Value]), String> {
+    let Value::Object(fields) = template else {
+        return Err("a screen is a JSON object".to_owned());
+    };
+    let Some(Value::Array(widgets)) = fields.get("widgets") else {
+        return Err("a screen needs a list of widgets".to_owned());
+    };
+    let mut head = fields.clone();
+    head.remove("widgets");
+    Ok((Value::Object(head), widgets))
+}
+
+/// The screen to draw: `template` filled with `values`. A widget that
+/// cannot be drawn with the values it has (one is missing, or out of
+/// range) shows its label and a dash.
+///
+/// # Errors
+/// When the template is not a screen.
+pub fn resolve(template: &Value, values: &Values) -> Result<Screen, String> {
+    let (head, widgets) = parts(template)?;
+    let head: Head =
+        serde_json::from_value(values::fill(&head, values)).map_err(|e| e.to_string())?;
+    let screen = Screen {
+        title: head.title,
+        lifetime: head.lifetime,
+        widgets: widgets
+            .iter()
+            .enumerate()
+            .map(|(i, w)| resolve_widget(w, values).map_err(|e| format!("widget {}: {e}", i + 1)))
+            .collect::<Result<_, _>>()?,
+    };
+    screen.validate()?;
+    Ok(screen)
+}
+
+/// Widgets that take a unit from a placeholder's reading.
+const UNIT_FROM_VALUE: [&str; 2] = ["value", "gauge"];
+
+fn resolve_widget(template: &Value, values: &Values) -> Result<Widget, String> {
+    let mut filled = values::fill(template, values);
+    let takes_unit = template
+        .get("type")
+        .and_then(Value::as_str)
+        .is_some_and(|t| UNIT_FROM_VALUE.contains(&t));
+    if takes_unit
+        && let Some(fields) = filled.as_object_mut()
+        && fields
+            .get("unit")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+        && let Some(unit) = template
+            .get("value")
+            .and_then(|v| values::unit_of(v, values))
+    {
+        fields.insert("unit".to_owned(), Value::from(unit));
+    }
+    let label = filled
+        .get("label")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let parsed = serde_json::from_value::<Widget>(filled)
+        .map_err(|e| e.to_string())
+        .and_then(|w| w.validate().map(|()| w));
+    match parsed {
+        Ok(w) => Ok(w),
+        Err(_) if !values::keys(template).is_empty() => Ok(Widget::Value {
+            label,
+            value: MISSING.to_owned(),
+            unit: String::new(),
+            color: None,
+            digits: false,
+        }),
+        Err(e) => Err(e),
+    }
+}
+
+/// Checks a template as if every placeholder had a value: `"0"`, or
+/// `[0]` for a chart's values. So mistakes show when the screen is sent, not
+/// later when its values arrive.
+///
+/// # Errors
+/// A message naming the first widget and field that is wrong.
+pub fn check_template(template: &Value) -> Result<(), String> {
+    let (head, widgets) = parts(template)?;
+    serde_json::from_value::<Head>(sample(&head, "")).map_err(|e| e.to_string())?;
+    let screen = Screen {
+        title: String::new(),
+        lifetime: None,
+        widgets: widgets
+            .iter()
+            .enumerate()
+            .map(|(i, w)| {
+                serde_json::from_value::<Widget>(sample(w, ""))
+                    .map_err(|e| format!("widget {}: {e}", i + 1))
+            })
+            .collect::<Result<_, _>>()?,
+    };
+    screen.validate()
+}
+
+/// `template` with each placeholder replaced by a sample value; `field`
+/// is the name the value sits under.
+fn sample(template: &Value, field: &str) -> Value {
+    match template {
+        Value::String(s) if !values::keys(template).is_empty() => {
+            let whole = values::keys(template).len() == 1 && s.starts_with('{') && s.ends_with('}');
+            if whole && field == "values" {
+                serde_json::json!([0])
+            } else {
+                Value::from("0")
+            }
+        }
+        Value::Array(items) => Value::Array(items.iter().map(|v| sample(v, field)).collect()),
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(k, v)| {
+                    let v = if k == "type" { v.clone() } else { sample(v, k) };
+                    (k.clone(), v)
+                })
+                .collect(),
+        ),
+        Value::String(_) | Value::Null | Value::Bool(_) | Value::Number(_) => template.clone(),
     }
 }
 
@@ -537,25 +729,26 @@ mod tests {
 
     #[test]
     fn store_keeps_slots_and_order() {
-        let clock = || parse(r#"{"widgets":[{"type":"clock"}]}"#).unwrap();
+        let clock = || serde_json::json!({"widgets": [{"type": "clock"}]});
+        let none = Values::default();
         let mut s = Screens::default();
-        let zed = s.put("zed", clock(), 0).unwrap();
-        let alpha = s.put("alpha", clock(), 0).unwrap();
+        let zed = s.put("zed", clock(), &none, 0).unwrap();
+        let alpha = s.put("alpha", clock(), &none, 0).unwrap();
         assert_eq!(s.ordered(), [alpha, zed], "ordered by name");
         let rev = s.rev();
-        assert_eq!(s.put("zed", clock(), 0).unwrap(), zed, "same slot");
+        assert_eq!(s.put("zed", clock(), &none, 0).unwrap(), zed, "same slot");
         assert_eq!(s.rev(), rev, "unchanged screen keeps the revision");
-        s.put("Bad Name", clock(), 0).unwrap_err();
+        s.put("Bad Name", clock(), &none, 0).unwrap_err();
         for i in 0..MAX_SCREENS - 2 {
-            s.put(&format!("s{i}"), clock(), 0).unwrap();
+            s.put(&format!("s{i}"), clock(), &none, 0).unwrap();
         }
         assert!(
-            s.put("one-too-many", clock(), 0)
+            s.put("one-too-many", clock(), &none, 0)
                 .unwrap_err()
                 .contains("at most")
         );
         for taken in ["home", "forecast", "calendar", "screens"] {
-            let err = s.put(taken, clock(), 0).unwrap_err();
+            let err = s.put(taken, clock(), &none, 0).unwrap_err();
             assert!(err.contains("built-in"), "{taken}: {err}");
         }
         assert!(s.remove("alpha"));
@@ -566,11 +759,106 @@ mod tests {
     #[test]
     fn lifetime_removes_stale_screens() {
         let mut s = Screens::default();
-        let screen = parse(r#"{"lifetime":10,"widgets":[{"type":"clock"}]}"#).unwrap();
-        s.put("temp", screen, 1_000).unwrap();
+        let screen = serde_json::json!({"lifetime": 10, "widgets": [{"type": "clock"}]});
+        s.put("temp", screen, &Values::default(), 1_000).unwrap();
         s.expire(10_999);
         assert!(s.slot("temp").is_some());
         s.expire(11_000);
         assert!(s.slot("temp").is_none());
+    }
+
+    fn reading(v: serde_json::Value) -> crate::values::Reading {
+        crate::values::Reading {
+            value: v,
+            unit: String::new(),
+        }
+    }
+
+    #[test]
+    fn placeholders_fill_from_values_and_refill_on_change() {
+        use serde_json::json;
+        let template = json!({"title": "Power {who}", "widgets": [
+            {"type": "value", "label": "Solar", "value": "{solar:.1}"},
+            {"type": "gauge", "label": "Battery", "value": "{battery}"},
+            {"type": "chart", "label": "Today", "values": "{today}"}
+        ]});
+        let mut values = Values::default();
+        let mut s = Screens::default();
+        let slot = s.put("power", template, &values, 0).unwrap();
+        let shown = |s: &Screens| s.get(slot).unwrap().screen.clone();
+        // Nothing set yet: dashes, labels kept.
+        let first = shown(&s);
+        assert_eq!(first.title, "Power –");
+        for w in &first.widgets {
+            assert!(
+                matches!(w, Widget::Value { value, .. } if value == MISSING),
+                "{w:?}"
+            );
+        }
+        assert!(matches!(&first.widgets[1], Widget::Value { label, .. } if label == "Battery"));
+        assert_eq!(
+            s.keys().into_iter().collect::<Vec<_>>(),
+            ["battery", "solar", "today", "who"]
+        );
+
+        let rev = s.rev();
+        values.set("battery", Some(reading(json!(64)))).unwrap();
+        s.refill("battery", &values);
+        assert!(s.rev() > rev, "a used value redraws");
+        assert!(
+            matches!(shown(&s).widgets[1], Widget::Gauge { value, .. } if (value - 64.0).abs() < 0.01)
+        );
+
+        values
+            .set("today", Some(reading(json!([0, 1.5, 3]))))
+            .unwrap();
+        values.set("solar", Some(reading(json!(3.247)))).unwrap();
+        s.refill("today", &values);
+        s.refill("solar", &values);
+        let now = shown(&s);
+        assert!(matches!(&now.widgets[2], Widget::Chart { values, .. } if values.len() == 3));
+        assert!(matches!(&now.widgets[0], Widget::Value { value, .. } if value == "3.2"));
+
+        let rev = s.rev();
+        values.set("other", Some(reading(json!(1)))).unwrap();
+        s.refill("other", &values);
+        assert_eq!(s.rev(), rev, "an unused value changes nothing");
+    }
+
+    #[test]
+    #[expect(
+        clippy::literal_string_with_formatting_args,
+        reason = "placeholders look like format arguments"
+    )]
+    fn units_come_from_readings_and_templates_are_checked() {
+        use serde_json::json;
+        let mut values = Values::default();
+        let r = crate::values::parse_reading(r#"{"value": 21, "unit": "°C"}"#.as_bytes()).unwrap();
+        values.set("temp", Some(r)).unwrap();
+        let t = json!({"widgets": [{"type": "value", "value": "{temp}"}]});
+        let screen = resolve(&t, &values).unwrap();
+        assert!(matches!(&screen.widgets[0], Widget::Value { unit, .. } if unit == "°C"));
+
+        for (bad, needle) in [
+            (
+                json!({"widgets": [{"type": "dial", "value": "{x}"}]}),
+                "unknown variant",
+            ),
+            (
+                json!({"widgets": [{"type": "gauge", "label": "{x}"}]}),
+                "missing field",
+            ),
+            (json!({"widgets": "{x}"}), "list of widgets"),
+            (json!([1]), "JSON object"),
+        ] {
+            let err = check_template(&bad).unwrap_err();
+            assert!(err.contains(needle), "{bad}: {err}");
+        }
+        check_template(&json!({"widgets": [
+            {"type": "chart", "values": "{today}", "max": "{top}"},
+            {"type": "countdown", "until": "{train}"},
+            {"type": "list", "rows": [{"label": "{a}", "value": "{b:.1}"}]}
+        ]}))
+        .unwrap();
     }
 }
