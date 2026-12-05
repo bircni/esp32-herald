@@ -171,6 +171,9 @@ pub struct Settings {
     /// screen names, or `screens` for all custom screens. Names of screens
     /// that do not exist (yet) are skipped.
     pub rotate_views: Vec<String>,
+    /// Built-in pages switched off (`home`, `forecast`, `calendar`): not
+    /// shown, not paged to, not rotated.
+    pub hidden: Vec<String>,
     /// Local time window (`HH:MM`) in which rotation runs. Equal values
     /// mean all day; `from` after `until` wraps past midnight.
     pub rotate_from: String,
@@ -226,6 +229,7 @@ impl Default for Settings {
             hostname: "herald".into(),
             rotate: false,
             rotate_secs: 20,
+            hidden: Vec::new(),
             rotate_views: ["home", "forecast", "calendar", ALL_SCREENS]
                 .map(str::to_owned)
                 .to_vec(),
@@ -327,6 +331,15 @@ impl Settings {
                 .all(|c| c.is_ascii_alphanumeric() || "-_/".contains(c));
         if !prefix_ok {
             return Err("mqtt_prefix must be 1..=32 of a-z, A-Z, 0-9, '-', '_', '/'".into());
+        }
+        if let Some(name) = self
+            .hidden
+            .iter()
+            .find(|n| !crate::defaults::EDITABLE.contains(&n.as_str()))
+        {
+            return Err(format!(
+                "hidden takes home, forecast or calendar, not {name:?}"
+            ));
         }
         if self.bindings.len() > crate::values::MAX_BINDINGS {
             return Err(format!("at most {} bindings", crate::values::MAX_BINDINGS));

@@ -230,12 +230,32 @@ impl App {
         &self.screens
     }
 
-    /// Views in swipe order: the built-in ones, custom screens by name,
-    /// then the info page.
+    /// Whether `view` is a built-in page switched off in the settings.
+    #[must_use]
+    pub fn is_hidden(&self, view: ViewId) -> bool {
+        view.built_in_name()
+            .is_some_and(|name| self.settings.hidden.iter().any(|h| h == name))
+    }
+
+    /// Where "home" leads: the home page, or the first page there is when
+    /// it is switched off.
+    #[must_use]
+    pub fn home_view(&self) -> ViewId {
+        let (pages, _) = self.layout().pages(self);
+        if pages.contains(&ViewId::Home) {
+            ViewId::Home
+        } else {
+            pages.first().copied().unwrap_or(ViewId::Info)
+        }
+    }
+
+    /// Views in swipe order: the built-in ones that are not switched off,
+    /// custom screens by name, then the info page.
     #[must_use]
     pub fn nav_order(&self) -> Vec<ViewId> {
         ViewId::BUILT_IN
             .into_iter()
+            .filter(|v| !self.is_hidden(*v))
             .chain(self.screens.ordered().into_iter().map(ViewId::Screen))
             .chain([ViewId::Info])
             .collect()
@@ -629,7 +649,7 @@ impl App {
     pub fn alert(&mut self, beep: bool, now_ms: u64) {
         self.wake(now_ms);
         if !self.calibrating() {
-            self.set_view(ViewId::Home, now_ms);
+            self.set_view(self.home_view(), now_ms);
         }
         if beep {
             self.effects.push(Effect::Beep(Beep::Notice));
@@ -732,7 +752,7 @@ impl App {
                 }
                 Action::Next => self.step_view(true, now),
                 Action::Previous => self.step_view(false, now),
-                Action::Home => self.set_view(ViewId::Home, now),
+                Action::Home => self.set_view(self.home_view(), now),
                 Action::Menu | Action::LongPress(_) | Action::Tap(_) | Action::Refresh => {}
             },
         }
@@ -760,6 +780,12 @@ impl App {
     pub fn tick(&mut self, env: &Env) {
         let now = env.now_ms;
         self.update_system(env);
+        // A page switched off (or a screen gone) is left for the first
+        // page there is.
+        let (pages, current) = self.layout().pages(self);
+        if !pages.contains(&current) {
+            self.view = self.home_view();
+        }
         self.feed.expire(now);
         self.screens.expire(now);
         self.leave_missing_screen();
@@ -829,7 +855,7 @@ impl App {
                 self.view_by_name(name).into_iter().collect::<Vec<_>>()
             };
             for v in views {
-                if v != ViewId::Info && !order.contains(&v) {
+                if v != ViewId::Info && !self.is_hidden(v) && !order.contains(&v) {
                     order.push(v);
                 }
             }
@@ -1018,6 +1044,37 @@ mod tests {
         let info = a.entry(ViewId::Info).unwrap();
         assert_eq!(info.screen.title, "herald");
         assert!(a.set_value("sys.ip", None).is_err(), "the device's own");
+    }
+
+    #[test]
+    fn built_in_pages_can_be_switched_off() {
+        let settings = Settings {
+            hidden: vec!["home".into(), "calendar".into()],
+            ..Settings::default()
+        };
+        settings.validate().unwrap();
+        let mut a = App::new(Profile::FREENOVE_35, settings, None);
+        assert_eq!(a.nav_order(), [ViewId::Forecast, ViewId::Info]);
+        a.tick(&env_at(0, 12));
+        assert_eq!(a.view(), ViewId::Forecast, "starts on the first page left");
+        a.act(Action::Home, &env_at(1_000, 12));
+        assert_eq!(a.view(), ViewId::Forecast, "home leads there too");
+
+        let mut paper = App::new(
+            Profile::RETERMINAL_E1001,
+            Settings {
+                hidden: vec!["home".into()],
+                ..Settings::default()
+            },
+            None,
+        );
+        paper.tick(&env_at(0, 12));
+        assert_eq!(paper.view(), ViewId::Info, "nothing else left");
+        let bad = Settings {
+            hidden: vec!["info".into()],
+            ..Settings::default()
+        };
+        bad.validate().unwrap_err();
     }
 
     #[test]

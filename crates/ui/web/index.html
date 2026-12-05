@@ -987,12 +987,13 @@ $("s-list").addEventListener("click",async e=>{const b=e.target.closest("button"
   if(d.edit)editScreen(d.edit);
   else if(d.show){await act("/api/view",{view:d.show});location.hash="#overview"}
   else if(d.sdel)delScreen(d.sdel);
+  else if(d.hide){const H=(settings&&settings.hidden)||[],next=H.includes(d.hide)?H.filter(x=>x!==d.hide):[...H,d.hide];try{settings=await api("PUT","/api/settings",{hidden:next});fillForms();schedule();etag="";poll()}catch(e){toast(e.message)}}
 });
 function renderScreensList(){
   $("s-topic").textContent=(S.mqtt_prefix||"herald")+"/data/value/<key>";
-  const key=JSON.stringify(screens),el=$("s-list");if(el.dataset.k===key)return;el.dataset.k=key;
-  const mine=Object.keys(screens).filter(n=>!BUILT.includes(n)).sort(),row=(n,t,sub,b,del)=>`<li><div class="grow"><div class="t">${t}</div><div class="sub">${sub}</div></div><button data-show="${esc(n)}">Show</button><button data-edit="${esc(n)}">Edit</button>${del?`<button class="danger" data-sdel="${esc(n)}">${b?"Reset to default":"Delete"}</button>`:""}</li>`;
-  el.innerHTML=BUILT.map(n=>row(n,cap(n)+'<span class="tag">built-in</span>',screens[n]?"Edited":"Default",1,!!screens[n])).join("")+mine.map(n=>{const s=screens[n]||{},k=(s.widgets||[]).length;return row(n,esc(s.title||n),`${esc(n)}, ${k} ${k===1?"widget":"widgets"}${s.grid?`, ${s.grid.cols}×${s.grid.rows} grid`:""}`,0,1)}).join("");
+  const H=(settings&&settings.hidden)||[],key=JSON.stringify([screens,H]),el=$("s-list");if(el.dataset.k===key)return;el.dataset.k=key;
+  const mine=Object.keys(screens).filter(n=>!BUILT.includes(n)).sort(),row=(n,t,sub,b,del)=>`<li><div class="grow"><div class="t">${t}</div><div class="sub">${sub}</div></div>${b?`<button data-hide="${esc(n)}">${H.includes(n)?"Switch on":"Switch off"}</button>`:""}<button data-show="${esc(n)}"${H.includes(n)?" disabled":""}>Show</button><button data-edit="${esc(n)}">Edit</button>${del?`<button class="danger" data-sdel="${esc(n)}">${b?"Reset to default":"Delete"}</button>`:""}</li>`;
+  el.innerHTML=BUILT.map(n=>row(n,cap(n)+'<span class="tag">built-in</span>',(H.includes(n)?"Switched off, ":"")+(screens[n]?"Edited":"Default"),1,!!screens[n])).join("")+mine.map(n=>{const s=screens[n]||{},k=(s.widgets||[]).length;return row(n,esc(s.title||n),`${esc(n)}, ${k} ${k===1?"widget":"widgets"}${s.grid?`, ${s.grid.cols}×${s.grid.rows} grid`:""}`,0,1)}).join("");
 }
 let vKey="";
 function renderValues(){

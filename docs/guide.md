@@ -56,7 +56,9 @@ costs nothing; all rendering happens in the browser.
 
 Home, forecast and calendar can be edited like your own screens (web app:
 Screens); until then they are drawn as made. Deleting an edited page brings
-it back. On e-paper, forecast and calendar are part of the dashboard unless
+it back. Each can also be switched off (setting `hidden`, e.g.
+`["calendar"]`): it is then not shown, paged to or rotated, and "home"
+leads to the first page left. On e-paper, forecast and calendar are part of the dashboard unless
 edited, then they become pages of their own.
 
 With rotation on, the device moves to the next view every `rotate_secs`

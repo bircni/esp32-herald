@@ -63,6 +63,7 @@ pub fn pages(app: &App) -> Vec<ViewId> {
                 .into_iter()
                 .filter(|v| app.entry(*v).is_some()),
         )
+        .filter(|v| !app.is_hidden(*v))
         .chain(app.screens.ordered().into_iter().map(ViewId::Screen))
         .chain([ViewId::Info])
         .collect()
