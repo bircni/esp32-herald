@@ -404,7 +404,7 @@ const MC=document.createElement("canvas").getContext("2d");
 function tw(s,size){MC.font=`${size}px "Helvetica Neue",Helvetica,Arial,sans-serif`;return MC.measureText(s).width}
 function txt(x,y,s,size,color,align,w,weight){const a=align||"left",ww=w||300,left=a==="center"?x-ww/2:a==="right"?x-ww:x;return`<div style="${box(left,y-size*.62,ww,size*1.25)}font-size:${size}px;line-height:${size*1.25}px;color:${color};text-align:${a};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${weight?"font-weight:"+weight:""}">${esc(s)}</div>`}
 function icon(x,y,size,paths,color,sw){return`<div style="${box(x,y,size,size)}">${svg(paths,size,color,sw)}</div>`}
-function navDots(t){if(!S||!S.views)return"";const n=S.views.length,sp=14,x0=240-sp*(n-1)/2;return S.views.map((v,i)=>`<div style="${box(x0+i*sp-3.5,309,7,7)}border-radius:50%;background:${v.name===S.view?t.fg:t.rule}"></div>`).join("")}
+function navDots(t){if(!S||!S.views)return"";const vs=S.views.filter(v=>v.custom||v.name!=="info"),n=vs.length,sp=14,x0=240-sp*(n-1)/2;return vs.map((v,i)=>`<div style="${box(x0+i*sp-3.5,309,7,7)}border-radius:50%;background:${v.name===S.view?t.fg:t.rule}"></div>`).join("")}
 function drawHome(t){
   let h=txt(14,62,S.time||"--:--",96,t.fg,"left",300,"300");
   const d=S.date;h+=txt(18,128,d?`${DAYS[d.weekday]} ${d.day} ${MONTHS[d.month-1]}`:"Waiting for the time",22,t.fg);
@@ -505,9 +505,11 @@ function renderOverview(){
     const src="/api/frame.bmp?r="+S.frame+"&b="+boot;if(img.getAttribute("src")!==src)img.src=src;
   }else{const d=drawView(S.view);dev.style.background=d.bg;dev.innerHTML=d.html;fit(dev)}
   $("sleep").hidden=!S.asleep;
-  const vb=$("viewbar"),names=(S.views||[]).map(v=>v.name).join();
-  if(vb.dataset.names!==names){vb.dataset.names=names;vb.innerHTML=(S.views||[]).map(v=>`<button data-view="${esc(v.name)}">${esc(v.name[0].toUpperCase()+v.name.slice(1))}</button>`).join("")}
-  vb.hidden=(S.views||[]).length<2;
+  // The info page has no button, like it has no dot on the display; the arrows reach it.
+  const bar=(S.views||[]).filter(v=>v.custom||v.name!=="info");
+  const vb=$("viewbar"),names=bar.map(v=>v.name).join();
+  if(vb.dataset.names!==names){vb.dataset.names=names;vb.innerHTML=bar.map(v=>`<button data-view="${esc(v.name)}">${esc(v.name[0].toUpperCase()+v.name.slice(1))}</button>`).join("")}
+  vb.hidden=bar.length<2;
   for(const b of vb.children)b.setAttribute("aria-pressed",b.dataset.view===S.view);
   $("power").setAttribute("aria-pressed",String(!S.asleep));$("power").textContent=S.asleep?"Display off":"Display on";
   if(document.activeElement!==$("o-bright")){$("o-bright").value=S.brightness;$("o-bright-v").textContent=S.brightness+"%"}

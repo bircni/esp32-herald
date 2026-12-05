@@ -107,7 +107,11 @@ pub fn date_text(env: &Env, short: bool, lang: Language) -> String {
 /// Dots for the pages, centred on `mid` in `row`, when there is more than
 /// one.
 pub fn paint_dots(app: &App, c: &mut Canvas<'_>, t: &Theme, (mid, row): (i32, i32)) {
-    let order = pages(app);
+    // The info page has no dot: none is filled while it shows.
+    let order: Vec<_> = pages(app)
+        .into_iter()
+        .filter(|v| *v != ViewId::Info)
+        .collect();
     if order.len() < 2 {
         return;
     }

@@ -13,10 +13,16 @@ use crate::{
     views::{self, Region},
 };
 
-/// Position of the current view in swipe order, and how many there are.
+/// Position of the current view among the dots, and how many dots there
+/// are. The info page has none; while it shows, the position is past the
+/// last dot, so none is lit.
 fn nav_position(app: &App) -> (usize, usize) {
-    let order = app.nav_order();
-    let i = order.iter().position(|v| *v == app.view).unwrap_or(0);
+    let order: Vec<_> = app
+        .nav_order()
+        .into_iter()
+        .filter(|v| *v != ViewId::Info)
+        .collect();
+    let i = order.iter().position(|v| *v == app.view).unwrap_or(order.len());
     (i, order.len())
 }
 
