@@ -457,6 +457,11 @@ function ageStr(s){const m=Math.floor(s/60);if(m<1)return"now";if(m<60)return m+
 const box=(x,y,w,h)=>`left:${x}px;top:${y}px;width:${w}px;height:${h}px;`;
 const MC=document.createElement("canvas").getContext("2d");
 function tw(s,size){MC.font=`${size}px "Helvetica Neue",Helvetica,Arial,sans-serif`;return MC.measureText(s).width}
+// The device's fonts by their nominal size (they draw about a third larger than CSS pixels); 30 and 50 are its condensed digit fonts.
+const CN="'Avenir Next Condensed','Arial Narrow','Roboto Condensed',sans-serif",CF="500;font-stretch:condensed;font-family:"+CN,FS=[50,30,24,18,14,12],PX=z=>z*(z>40?1.4:1.33),
+  dw=(s,z)=>z>24?(MC.font=`500 condensed ${PX(z)}px ${CN}`,MC.measureText(s).width):tw(s,PX(z)),
+  dt=(x,y,s,z,c,a,w,b)=>txt(x,y-z*.1,s,PX(z),c,a,w,z>24?CF:b),
+  fz=(p,s,w)=>FS.slice(FS.indexOf(p>=56?50:p>=33?30:p>=21?24:p>=16.5?18:p>=14.5?14:12)).find(z=>dw(s,z)<=w)||12;
 function txt(x,y,s,size,color,align,w,weight){const a=align||"left",ww=w||300,left=a==="center"?x-ww/2:a==="right"?x-ww:x;return`<div style="${box(left,y-size*.62,ww,size*1.25)}font-size:${size}px;line-height:${size*1.25}px;color:${color};text-align:${a};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${weight?"font-weight:"+weight:""}">${esc(s)}</div>`}
 function icon(x,y,size,paths,color,sw){return`<div style="${box(x,y,size,size)}">${svg(paths,size,color,sw)}</div>`}
 function drawHome(t){
@@ -495,9 +500,9 @@ function drawCalendar(t){
 // Where a screen is laid out on this board: the colour TFT, or black-and-white e-paper upright or landscape.
 function area(){const d=(S&&S.device)||{},W=d.width||480,H=d.height||320;return d.color!==false?{W:480,H:320,b:300,dy:312}:{W,H,b:H>W?H-21:H-19,p:H>W,m:1,dy:H-9}}
 const autoDims=(n,p)=>p?[1,Math.min(8,Math.max(n,1))]:n<2?[1,1]:n<4?[n,1]:n<5?[2,2]:n<7?[3,2]:[4,Math.ceil(n/4)];
-// Cells as on the device: a grid filled row by row at the first free place, else by count; null = does not fit.
+// Cells as on the device, below the status bar: a grid filled row by row at the first free place, else by count; null = does not fit.
 function cellsFor(sc,A){
-  const ws=sc.widgets||[],top=sc.title?42:8,H=A.b-top,g=sc.grid;
+  const ws=sc.widgets||[],top=42,H=A.b-top,g=sc.grid;
   const R=(c,r,w,h,C,Rw)=>{const cw=A.W/C,rh=H/Rw,x=Math.round(c*cw),y=Math.round(r*rh);return[x+6,top+y+4,Math.max(Math.round((c+w)*cw)-x-12,1),Math.max(Math.round((r+h)*rh)-y-8,1)]};
   if(g&&g.cols&&g.rows){const C=g.cols,Rw=g.rows,tk=[];return ws.map(w=>{const s=Array.isArray(w.span)?w.span:[1,1],sw=+s[0]||1,sh=+s[1]||1;
     for(let r=0;r<Rw;r++)for(let c=0;c<C;c++){let ok=c+sw<=C&&r+sh<=Rw;for(let y=r;ok&&y<r+sh;y++)for(let x=c;x<c+sw;x++)if(tk[y*C+x])ok=0;if(ok){for(let y=r;y<r+sh;y++)for(let x=c;x<c+sw;x++)tk[y*C+x]=1;return R(c,r,sw,sh,C,Rw)}}return null})}
@@ -519,7 +524,8 @@ function rmatch(r,s){const n=num(s),t=typeof s==="string"?s:null,ok=x=>!isNaN(n)
 function resW(w,get){
   const f=fillV(w,get);
   if((f.type==="value"||f.type==="gauge")&&!f.unit&&isPh(w.value)){const r=VALS[/\{([a-z0-9_.-]+)/.exec(w.value)[1]];if(r&&r.unit)f.unit=r.unit}
-  for(const k of["icon","color"])if(Array.isArray(f[k])&&f[k].some(x=>x&&typeof x==="object")){const r=f[k].find(r=>{const s=r.of!==undefined?r.of:f.value;return s!==undefined&&rmatch(r,s)});if(r)f[k]=r[k];else delete f[k]}
+  // Rule lists, in the device's order; without a subject only a rule without a condition matches.
+  for(const k of["value","text","icon","color"])if(Array.isArray(f[k])&&f[k].some(x=>x&&typeof x==="object")){const r=f[k].find(r=>rmatch(r,r.of!==undefined?r.of:f.value));if(r)f[k]=r[k];else delete f[k]}
   const nk={gauge:["value","min","max"],progress:["value","max"],countdown:["until"],chart:["min","max"]}[f.type]||[];
   let ok=nk.every(k=>!(k in f)||!isNaN(num(f[k])))&&(!/^(gauge|progress)$/.test(f.type)||"value" in f);
   nk.forEach(k=>{if(k in f)f[k]=num(f[k])});
@@ -534,33 +540,56 @@ function parseSmp(s){if(s==null||(s=String(s).trim())==="")return;try{return JSO
 function dots(t,A,cur){const vs=((S&&S.views)||[]).filter(v=>v.custom||v.name!=="info");if(cur&&!vs.some(v=>v.name===cur))vs.push({name:cur});const n=vs.length,x0=A.W/2-7*(n-1);return vs.map((v,i)=>{const on=v.name===cur;return`<div style="${box(x0+14*i-4,A.dy-4,8,8)}border-radius:50%;${A.m?`border:1px solid ${t.fg};${on?"background:"+t.fg:""}`:"background:"+(on?t.fg:t.rule)}"></div>`}).join("")}
 function drawScreen(t,sc,A,smp){
   A=A||area();if(!sc)return txt(A.W/2,A.b/2,"Screen not received yet",18,t.dim,"center",400);
-  const r=resolveScreen(sc,smp),cs=cellsFor(r,A);let h=r.title?txt(16,22,r.title,20,t.fg,"left",A.W-32,"600"):"";
+  const r=resolveScreen(sc,smp),cs=cellsFor(r,A);let h=bar(t,A,r.title);
   if(!r.widgets.length)return h+txt(A.W/2,A.b/2,"Add a widget",16,t.dim,"center",300);
-  r.widgets.forEach((g,i)=>{const c=cs[i];if(!c)return;const[x,y,w,hh]=c;if(g.frame!==false)h+=`<div style="${box(x,y,w,hh)}border-radius:8px;${A.m?"border:2px solid "+t.fg:"background:"+t.panel}"></div>`;h+=widget(t,g,x,y,w,hh)});
+  r.widgets.forEach((g,i)=>{const c=cs[i];if(!c)return;const[x,y,w,hh]=c;if(g.frame!==false)h+=`<div style="${box(x,y,w,hh)}border-radius:12px;${A.m?"border:1px solid "+t.fg:"background:"+t.panel}"></div>`;h+=widget(t,g,x,y,w,hh)});
   return h;
 }
+// The status bar: the time, the title in the middle, the battery where there is one.
+function bar(t,A,ti){const b=S&&S.battery,y=19,F=(X,Y,W,H,c)=>`<div style="${box(X,Y,W,H)}${c}"></div>`;let h=dt(16,y,S&&S.time||"--:--",18,t.fg,"left",90,"500"),r=A.W-16;
+  if(b){const p=Math.max(0,Math.min(100,b.percent|0))+"%";h+=dt(r,y,p,14,t.fg,"right",60);r-=dw(p,14)+8;const X=r-26,Y=y-7;h+=F(X,Y,23,14,`border:2px solid ${t.fg};border-radius:3px`)+F(X+23,Y+4,3,6,"background:"+t.fg)+F(X+3,Y+3,17*parseInt(p)/100,8,"background:"+t.fg);r-=30}
+  return h+(ti?dt(A.W/2,y,ti,18,t.fg,"center",Math.max(40,2*Math.min(r-A.W/2,A.W/2-96)-8),"500"):"")+F(12,38,A.W-24,1,"background:"+t.fg)}
 // Uploaded icons: 1-bit rows from the top, each padded to whole bytes, top bit leftmost.
 function bitPath(o){let p="";const bpr=Math.ceil(o.w/8);for(let y=0;y<o.h;y++)for(let x=0;x<o.w;x++)if(parseInt(o.bits.substr((y*bpr+(x>>3))*2,2),16)&(128>>(x&7)))p+=`M${x} ${y}h1v1h-1z`;return p}
 function icSvg(n,size,c,sw){const o=OWN[n];return IC[n]?svg(IC[n],size,c,sw):o?`<svg viewBox="0 0 ${o.w} ${o.h}" width="${size}" height="${size}" shape-rendering="crispEdges" aria-hidden="true"><path d="${bitPath(o)}" fill="${c||"currentColor"}"/></svg>`:svg('<rect x="6" y="6" width="12" height="12"/>',size,c,sw)}
-const lbl=(t,s,x,y,w)=>s?txt(x+10,y+16,s,13,t.dim,"left",w-20):"";
+const lbl=(t,s,x,y,w)=>(s=String(s||"").trim())?dt(x+14,y+18,s,14,t.dim,"left",w-28):"";
 function widget(t,g,x,y,w,h){
-  const C=v=>t.m?null:col(v),c=C(g.color)||t.ac,cx=x+w/2,cy=y+h/2,big=Math.min(h*.36,w*.28,64),wx=S&&S.weather,quiet=s=>txt(cx,cy,s,14,t.dim,"center",w-16),U=(v,u)=>v+(u?" "+u:"");
+  const C=v=>t.m?null:col(v),c=C(g.color)||t.ac,cx=x+w/2,cy=y+h/2,big=Math.min(h*.36,w*.28,64),wx=S&&S.weather,quiet=s=>txt(cx,cy,s,14,t.dim,"center",w-16),U=(v,u)=>v+(u?" "+u:""),
+    L=String(g.label||"").trim(),T=y+(L?34:8),B=y+h-8,M=(T+B)/2,hl=(X,Y,W)=>`<div style="${box(X,Y,W,1)}background:${t.dim}"></div>`,
+    ctr=(s,Y,p,k)=>dt(cx,Y,s,fz(p,s,w-12),k,"center",w-12);
   switch(g.type){
-  case"value":return lbl(t,g.label,x,y,w)+txt(cx,cy+6,U(String(g.value??""),g.unit),big,c,"center",w-12,g.digits?"200":"500");
+  case"value":{const v=String(g.value??"").trim(),u=String(g.unit||"").trim();if(!u)return lbl(t,L,x,y,w)+ctr(v,M,big,c);
+    // The number with its unit in a smaller font after it, the pair centred (the unit a little closer after condensed digits, as drawn there).
+    const uz=big>=40?24:18,uw=dw(u,uz),gp=big>=40?16:10,z=fz(big,v,w-24-uw-gp),vw=dw(v,z),l=cx-(vw+gp+uw)/2;return lbl(t,L,x,y,w)+dt(l,M,v,z,c,"left",vw+9)+dt(l+vw+gp-(z>24?8:0),M+4,u,uz,t.dim,"left",uw+9)}
   case"gauge":{const mn=g.min??0,mx=g.max??100,v=g.value??0,f=Math.max(0,Math.min(1,(v-mn)/((mx-mn)||1)));let zc=c;(g.zones||[]).some(z=>v<=+z.to&&(zc=C(z.color)||c));
-    if(g.style==="bar")return lbl(t,g.label,x,y,w)+txt(cx,cy-4,U(ff(v),g.unit),Math.min(big,40),t.fg,"center",w-12)+`<div style="${box(x+12,cy+24,w-24,10)}border-radius:5px;background:${t.rule};overflow:hidden"><div style="height:10px;width:${f*100}%;background:${zc}"></div></div>`;
-    const r=Math.max(10,Math.min(w,h-24)*.36),L=2*Math.PI*r;return lbl(t,g.label,x,y,w)+`<svg style="${box(cx-r-8,cy-r+2,2*r+16,2*r+16)}" viewBox="${-r-8} ${-r-8} ${2*r+16} ${2*r+16}"><circle r="${r}" fill="none" stroke="${t.rule}" stroke-width="9"/><circle r="${r}" fill="none" stroke="${zc}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${L*f} ${L}" transform="rotate(-90)"/></svg>`+txt(cx,cy+10,ff(v)+(g.unit||""),Math.min(r*.6,30),t.fg,"center",2*r)}
+    if(g.style==="bar")return lbl(t,g.label,x,y,w)+ctr(U(ff(v),g.unit),cy-4,Math.min(big,40),t.fg)+`<div style="${box(x+12,cy+24,w-24,10)}border-radius:5px;background:${t.rule};overflow:hidden"><div style="height:10px;width:${f*100}%;background:${zc}"></div></div>`;
+    const r=Math.max(10,Math.min(w,h-24)*.36),L=2*Math.PI*r;return lbl(t,g.label,x,y,w)+`<svg style="${box(cx-r-8,cy-r+2,2*r+16,2*r+16)}" viewBox="${-r-8} ${-r-8} ${2*r+16} ${2*r+16}"><circle r="${r}" fill="none" stroke="${t.m?t.fg:t.rule}" stroke-width="${t.m?2:9}"/><circle r="${r}" fill="none" stroke="${zc}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${L*f} ${L}" transform="rotate(-90)"/></svg>`+(s=>dt(cx,cy+10,s,fz(Math.min(r*.6,30),s,2*r),t.fg,"center",2*r))(ff(v)+(g.unit||""))}
   case"chart":{const vs=(g.values||[]).slice(-48);if(!vs.length)return lbl(t,g.label,x,y,w);const mn=g.min??Math.min(...vs),mx=g.max??Math.max(...vs),sp=(mx-mn)||1,pw=w-24,py=y+(g.label?30:12),ph=h-(g.label?42:24);let b;
     if(g.style==="bar"){const bw=pw/vs.length;b=vs.map((v,i)=>{const bh=Math.max(1,(v-mn)/sp*ph);return`<rect x="${(i*bw+1).toFixed(1)}" y="${(ph-bh).toFixed(1)}" width="${Math.max(bw-2,1).toFixed(1)}" height="${bh.toFixed(1)}" fill="${c}" rx="1"/>`}).join("")}
     else b=`<polyline points="${vs.map((v,i)=>(i*pw/Math.max(vs.length-1,1)).toFixed(1)+","+(ph-(v-mn)/sp*ph).toFixed(1)).join(" ")}" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
     return lbl(t,g.label?g.label+(g.unit?" ("+String(g.unit).trim()+")":""):"",x,y,w)+`<svg style="${box(x+12,py,pw,ph)}" viewBox="0 0 ${pw} ${ph}" preserveAspectRatio="none">${b}</svg>`}
-  case"list":{let s=lbl(t,g.label,x,y,w);const rows=(g.rows||[]).slice(0,6),y0=y+(g.label?36:18),rh=Math.min(26,(h-(y0-y)-6)/Math.max(rows.length,1));rows.forEach((r,i)=>{const yy=y0+i*rh+rh/2;s+=txt(x+12,yy,r.label,15,t.fg,"left",w*.6)+txt(x+w-12,yy,U(String(r.value??""),r.unit),15,C(r.color)||t.fg,"right",w*.4)});return s}
-  case"grid":{const ts=(g.tiles||[]).slice(0,6),n=ts.length||1,cl=n<=2?n:n<=4?2:3,tw=(w-12)/cl,th=(h-12)/Math.ceil(n/cl);return ts.map((tl,i)=>{const tx=x+6+(i%cl)*tw,ty=y+6+Math.floor(i/cl)*th;return txt(tx+tw/2,ty+th*.32,tl.label,12,t.dim,"center",tw-6)+txt(tx+tw/2,ty+th*.66,U(String(tl.value??""),tl.unit),Math.min(th*.32,26),C(tl.color)||t.fg,"center",tw-6)}).join("")}
-  case"progress":{const f=Math.max(0,Math.min(1,(g.value??0)/(g.max||100)));return lbl(t,g.label,x,y,w)+txt(cx,cy-6,Math.round(f*100)+"%",Math.min(big,36),t.fg,"center",w)+`<div style="${box(x+12,cy+18,w-24,12)}border-radius:6px;background:${t.rule};overflow:hidden"><div style="height:12px;width:${f*100}%;background:${c}"></div></div>`}
-  case"countdown":{const s=Math.max(0,Math.round((g.until||0)-Date.now()/1000)),d=Math.floor(s/86400),hh=Math.floor(s%86400/3600),mm=Math.floor(s%3600/60),ss=s%60;const v=d?`${d}d ${hh}h`:hh?`${hh}:${String(mm).padStart(2,"0")}`:`${mm}:${String(ss).padStart(2,"0")}`;return lbl(t,g.label,x,y,w)+txt(cx,cy+6,v,big,c,"center",w-12,"300")}
-  case"text":{const sz=g.size==="large"?26:g.size==="small"?14:18;return`<div style="${box(x+12,y+10,w-24,h-20)}font-size:${sz}px;line-height:1.3;color:${C(g.color)||t.fg};overflow:hidden">${esc(g.text)}</div>`}
-  case"icon":{const s=Math.min(h*.4,w*.4,56),has=g.label||g.value;return`<div style="${box(cx-s/2,has?y+h*.12:cy-s/2,s,s)}">${icSvg(g.icon,s,c,1.8)}</div>`+(g.value?txt(cx,y+h*.7,String(g.value),Math.min(big*.7,30),t.fg,"center",w-12):"")+(g.label?txt(cx,y+h*.88,g.label,13,t.dim,"center",w-12):"")}
-  case"clock":return txt(cx,cy,(S&&S.time)||"--:--",big*1.1,t.fg,"center",w-8,"300");
+  case"list":{let s=lbl(t,L,x,y,w);const rows=(g.rows||[]).slice(0,6),n=Math.max(rows.length,1),rh=Math.min((B-T)/n|0,44),st=T+((B-T-rh*n)/2|0),x0=x+14,x1=x+w-14,
+    vs=rows.map(r=>U(String(r.value??"").trim(),r.unit)),z=rh>=32&&rows.every((r,i)=>dw(String(r.label||"").trim(),18)+12+dw(vs[i],18)<=w-28)?18:14;
+    // Rows filling the card, a hairline between them; the larger font only where every row fits.
+    rows.forEach((r,i)=>{const yy=st+rh*i+(rh>>1),vw=dw(vs[i],z);if(i)s+=hl(x0,st+rh*i,x1-x0);s+=dt(x0,yy,String(r.label||"").trim(),z,t.fg,"left",x1-x0-vw-12)+dt(x1,yy,vs[i],z,C(r.color)||t.fg,"right",vw+9)});return s}
+  case"grid":{const ts=(g.tiles||[]).slice(0,6),n=ts.length||1,cl=n<=2?n:n<=4?2:3,tw=(w-12)/cl,th=(h-12)/Math.ceil(n/cl);return ts.map((tl,i)=>{const tx=x+6+(i%cl)*tw,ty=y+6+Math.floor(i/cl)*th;const v=U(String(tl.value??""),tl.unit);return dt(tx+tw/2,ty+th*.32,tl.label,12,t.dim,"center",tw-6)+dt(tx+tw/2,ty+th*.66,v,fz(Math.min(th*.32,26),v,tw-6),C(tl.color)||t.fg,"center",tw-6)}).join("")}
+  case"progress":{const f=Math.max(0,Math.min(1,(g.value??0)/(g.max||100)));return lbl(t,g.label,x,y,w)+ctr(Math.round(f*100)+"%",cy-6,Math.min(big,36),t.fg)+`<div style="${box(x+12,cy+18,w-24,12)}border-radius:6px;background:${t.rule};overflow:hidden"><div style="height:12px;width:${f*100}%;background:${c}"></div></div>`}
+  case"countdown":{const s=Math.max(0,Math.round((g.until||0)-Date.now()/1000)),d=Math.floor(s/86400),hh=Math.floor(s%86400/3600),mm=Math.floor(s%3600/60),ss=s%60;const v=d?`${d}d ${hh}h`:hh?`${hh}:${String(mm).padStart(2,"0")}`:`${mm}:${String(ss).padStart(2,"0")}`;return lbl(t,g.label,x,y,w)+ctr(v,cy+6,big,c)}
+  case"text":{const fs={small:[14,12],large:[24,18,14,12]}[g.size]||[18,14,12],mw=w-28,LH={12:18,14:21,18:26,24:34},k=C(g.color)||t.fg,
+    ps=String(g.text??"").split(/\r?\n/).filter(p=>p.trim()),
+    // Lines as [paragraph, is a time, text]: a leading time or time range goes small above its paragraph.
+    lines=z=>ps.flatMap((p,i)=>{const m=/^(\d{1,2}:\d\d(?:[-–]\d{1,2}:\d\d)?)\s+(\S.*)$/.exec(p),o=m?[[i,1,m[1]]]:[];let l="";for(const wd of(m?m[2]:p).split(/\s+/).filter(Boolean)){const c2=l?l+" "+wd:wd;if(l&&dw(c2,z)>mw){o.push([i,0,l]);l=wd}else l=c2}if(l)o.push([i,0,l]);return o}),
+    ht=(z,ls)=>ls.reduce((a,l)=>a+LH[l[1]?14:z],0)+(LH[z]>>1)*Math.max(0,ls.length&&ls[ls.length-1][0]),
+    z=fs.find(z=>ht(z,lines(z))<=B-T)||fs[fs.length-1],gap=LH[z]>>1,ls=lines(z);
+    while(ls.length>1&&ht(z,ls)>B-T)ls.pop();
+    let yy=Math.round(M-ht(z,ls)/2),s=lbl(t,L,x,y,w),la=-1;
+    // Paragraphs set apart by a hairline.
+    for(const[p,tm,l]of ls){if(la>=0&&la!==p){s+=hl(x+14,yy+(gap>>1),mw);yy+=gap}la=p;const f=tm?14:z;s+=dt(x+14,yy+LH[f]/2,l,f,tm?t.dim:k,"left",mw);yy+=LH[f]}return s}
+  case"icon":{const v=String(g.value??"").trim(),hv=v&&v!=="-",H=B-T,I=(X,Y,s)=>`<div style="${box(X-s/2,Y-s/2,s,s)}">${icSvg(g.icon,s,c,1.8)}</div>`;
+    // Wide and low: the icon beside its value; else the value under the icon; a missing value shows only the icon.
+    if(hv&&w>2*H){const s=Math.min(H*.6,56)|0,z=fz(28,v,w-s-52),vw=dw(v,z),l=cx-(s+16+vw)/2;return lbl(t,L,x,y,w)+I(l+s/2,M,s)+dt(l+s+16,M,v,z,t.fg,"left",vw+9)}
+    const s=Math.min(H*(hv?.5:.7),w*.45,72),iy=M-(s+(hv?36:0))/2+s/2;return lbl(t,L,x,y,w)+I(cx,iy,s)+(hv?ctr(v,iy+s/2+22,26,t.fg):"")}
+  case"clock":return ctr((S&&S.time)||"--:--",cy,big*1.1,t.fg);
   case"weather":{if(!wx)return quiet("No weather");const s=Math.min(h*.38,w*.3,52);return icon(cx-s-4,cy-s/2-8,s,wxPaths(wx.condition,wx.is_day),t.dim,1.7)+txt(cx+4,cy-8,deg(wx.temp_c),Math.min(big,40),t.fg,"left",w/2)+txt(cx,cy+s/2+8,LABEL[wx.condition]||"",13,t.dim,"center",w-12)}
   case"date":{const d=S&&S.date;return d?txt(cx,cy,`${DAYS[d.weekday]} ${d.day} ${MONTHS[d.month-1]}`,Math.min(big*.7,26),t.fg,"center",w-16):quiet("Waiting for the time")}
   case"hours":case"days":{const hr=g.type==="hours",a=(wx&&(hr?wx.hours:wx.days))||[];if(!a.length)return quiet("No forecast yet");const n=Math.max(1,Math.min(a.length,hr?12:4,Math.floor((w-16)/(hr?46:80)))),cw=(w-16)/n,yy=cy-40;
