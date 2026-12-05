@@ -356,7 +356,7 @@ const LABEL={clear:"Clear",partlycloudy:"Partly cloudy",cloudy:"Cloudy",fog:"Fog
 
 // Data and requests
 let token="";try{token=localStorage.getItem("herald-token")||""}catch(e){}
-let S=null,etag="",settings=null,screens={},screensRev=null,page="overview",tokenWait=null;
+let boot=Date.now(),lastUptime=0,S=null,etag="",settings=null,screens={},screensRev=null,page="overview",tokenWait=null;
 function hdr(json){const h={};if(token)h["X-Herald-Token"]=token;if(json)h["Content-Type"]="application/json";return h}
 async function api(method,path,body){
   for(;;){
@@ -500,7 +500,9 @@ function renderOverview(){
   if(S.device&&S.device.frame&&S.frame){// the board sends its picture; nothing to draw here
     const sc=$("screen"),w=S.device.width,h=S.device.height;sc.classList.add("framed");sc.style.aspectRatio=w+"/"+h;sc.style.maxWidth=h>w?"280px":"";dev.hidden=true;let img=$("frame");
     if(!img){img=document.createElement("img");img.id="frame";img.alt="What the display shows";sc.prepend(img)}
-    const src="/api/frame.bmp?r="+S.frame;if(img.getAttribute("src")!==src)img.src=src;
+    // The revision starts again at 1 after a restart: a new boot gets a new URL, or the browser shows the image it cached for that number.
+    if(!(S.uptime_s>=lastUptime))boot=Date.now();lastUptime=S.uptime_s;
+    const src="/api/frame.bmp?r="+S.frame+"&b="+boot;if(img.getAttribute("src")!==src)img.src=src;
   }else{const d=drawView(S.view);dev.style.background=d.bg;dev.innerHTML=d.html;fit(dev)}
   $("sleep").hidden=!S.asleep;
   const vb=$("viewbar"),names=(S.views||[]).map(v=>v.name).join();

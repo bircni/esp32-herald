@@ -815,7 +815,7 @@ mod tests {
         let shown = |s: &Screens| s.get(slot).unwrap().screen.clone();
         // Nothing set yet: dashes, labels kept.
         let first = shown(&s);
-        assert_eq!(first.title, "Power –");
+        assert_eq!(first.title, "Power -");
         for w in &first.widgets {
             assert!(
                 matches!(w, Widget::Value { value, .. } if value == MISSING),

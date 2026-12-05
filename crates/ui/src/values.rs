@@ -14,7 +14,7 @@
 //! | `"{solar:.1}"`      | `3.247`    | `"3.2"`                 |
 //! | `"Window {kitchen}"`| `"open"`   | `"Window open"`         |
 //! | `"{today}"`         | `[0, 0.4]` | `[0, 0.4]` (a list)     |
-//! | `"{missing}"`       | none       | `"–"`                   |
+//! | `"{missing}"`       | none       | `"-"`                   |
 //!
 //! Values become text, which number fields take as well (see
 //! [`crate::de`]), so any field can be a placeholder. A string that is
@@ -25,8 +25,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-/// Shown for a placeholder without a value.
-pub const MISSING: &str = "–";
+/// Shown for a placeholder without a value. ASCII: the display fonts
+/// have no dashes beyond it.
+pub const MISSING: &str = "-";
 /// Values kept at once.
 pub const MAX_VALUES: usize = 64;
 pub const KEY_MAX: usize = 24;
@@ -385,7 +386,7 @@ mod tests {
         assert_eq!(f(json!("Door {door}!")), json!("Door open!"));
         assert_eq!(f(json!("{today}")), json!([0, 0.5]));
         assert_eq!(f(json!("{nope}")), json!(MISSING));
-        assert_eq!(f(json!("a {nope} b")), json!("a – b"));
+        assert_eq!(f(json!("a {nope} b")), json!("a - b"));
         assert_eq!(f(json!("{{solar}}")), json!("{solar}"), "escaped");
         assert_eq!(f(json!("{Not A Key} {")), json!("{Not A Key} {"));
         assert_eq!(
