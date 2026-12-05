@@ -793,7 +793,8 @@ const DEF={value:{label:"Solar",value:"3.2",unit:"kW",color:"yellow"},gauge:{lab
 let ed=null,edName=null,selW=-1,edDirty=false,VALS={},valT=0,DEFS=null,OWN={},SMP={},smpK="";
 const mono=()=>!!(S&&S.device&&S.device.color===false),cap=s=>s[0].toUpperCase()+s.slice(1);
 $("e-add-type").innerHTML=Object.keys(WFIELDS).map(k=>`<option value="${k}">${WNAME[k]}</option>`).join("");
-async function loadValues(){valT=Date.now();try{VALS=await api("GET","/api/values")||{};liveSmp();schedule()}catch(e){}}
+// Bindings may change elsewhere (another browser, MQTT cmd/settings): take them fresh with the values, leaving any half-edited settings form alone.
+async function loadValues(){valT=Date.now();try{const[v,st]=await Promise.all([api("GET","/api/values"),api("GET","/api/settings")]);VALS=v||{};if(settings&&st)settings.bindings=st.bindings||{};liveSmp();schedule()}catch(e){}}
 async function loadDefaults(){try{DEFS=await api("GET","/api/defaults");$("s-list").dataset.k="";schedule()}catch(e){}}
 async function loadIcons(){try{OWN=await api("GET","/api/icons")||{};schedule();if(ed)props()}catch(e){}}
 const SK=()=>"herald-samples:"+(edName||"");
