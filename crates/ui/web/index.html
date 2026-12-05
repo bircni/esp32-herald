@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<link rel="icon" href="data:,">
+<link rel="icon" id="fav" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Ccircle cx='9' cy='9' r='9' fill='%230A84C6' opacity='.22'/%3E%3Ccircle cx='9' cy='9' r='5' fill='%230A84C6'/%3E%3C/svg%3E">
 <title>Herald</title>
 <style>
 :root{color-scheme:light dark;--paper:#EEF1F4;--panel:#F7F9FB;--ink:#18202B;--muted:#5D6878;--rule:#D3DAE3;--bezel:#05070A;--accent:#0A84C6;--on-accent:#fff;--bad:#C8372D;--red:#FF5A4F;--yellow:#FFC42E;--blue:#4A9BFF;--green:#3DD68C;--grey:#8A8F98;--h:38px;--r:9px}
@@ -394,6 +394,8 @@ function setFoot(t,bad){$("foot").innerHTML=`<span class="dot ${bad?"bad":"ok"}"
 // Device drawing, in the device's own 480x320 coordinates.
 function themeCols(){return(!S||S.theme!=="light")?{bg:"#000",fg:"#F2F4F7",dim:"#8D96A3",panel:"#1C2128",rule:"#2A3038"}:{bg:"#F3F4F1",fg:"#15191F",dim:"#6B737E",panel:"#E2E6EA",rule:"#CFD5DB"}}
 function accent(){return(S&&S.accent)||"#35D0FF"}
+// The tab icon is the rail's brand dot, in the device's accent.
+let favCol;function setFavicon(c){if(c===favCol)return;favCol=c;$("fav").href="data:image/svg+xml,"+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><circle cx="9" cy="9" r="9" fill="${c}" opacity=".22"/><circle cx="9" cy="9" r="5" fill="${c}"/></svg>`)}
 function col(c){if(!c)return null;if(Array.isArray(c))return`rgb(${c.map(n=>Math.max(0,Math.min(255,+n|0))).join(",")})`;if(c==="accent")return accent();return COLORS[c]||(/^#[0-9a-f]{6}$/i.test(c)?c:null)}
 const deg=v=>v==null?"–":Math.round(v)+"°";
 function ageStr(s){const m=Math.floor(s/60);if(m<1)return"now";if(m<60)return m+"m";if(m<1440)return Math.floor(m/60)+"h "+String(m%60).padStart(2,"0")+"m";return Math.floor(m/1440)+"d "+Math.floor(m%1440/60)+"h"}
@@ -480,8 +482,9 @@ function render(){
   const dv=S.device||{},cl=document.body.classList;
   cl.toggle("no-touch",dv.touch===false);cl.toggle("no-backlight",dv.backlight===false);cl.toggle("mono",dv.color===false);cl.toggle("frame",!!(dv.frame&&S.frame));cl.toggle("rotatable",!!dv.rotatable);
   const setup=S.net&&S.net.state==="setup";
+  document.title=S.hostname||"Herald";
   $("setup").hidden=!setup;$("shell").hidden=setup;if(setup)return;
-  const a=accent(),rgb=parseInt(a.slice(1),16),lum=((rgb>>16)*299+((rgb>>8)&255)*587+(rgb&255)*114)/1000,root=document.documentElement.style;
+  const a=accent();setFavicon(a);const rgb=parseInt(a.slice(1),16),lum=((rgb>>16)*299+((rgb>>8)&255)*587+(rgb&255)*114)/1000,root=document.documentElement.style;
   root.setProperty("--accent",a);root.setProperty("--on-accent",lum>150?"#0B1118":"#fff");
   const n=S.net||{};setFoot(n.state==="connected"?(S.hostname||"Herald")+", "+(n.ip||""):n.state,n.state!=="connected");
   if(page==="overview")renderOverview();
