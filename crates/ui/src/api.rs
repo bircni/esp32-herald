@@ -276,11 +276,11 @@ fn decode_resource(req: &Request<'_>, path: &str) -> Option<Result<Command, Reje
         "PUT" | "POST" => parse_json(req.body).map(|screen| Command::PutScreen {
             name: name.into(),
             screen,
-            publish: true,
+            save: true,
         }),
         "DELETE" => Ok(Command::DeleteScreen {
             name: name.into(),
-            publish: true,
+            save: true,
         }),
         _ => Err(reject(405, "method not allowed")),
     })
@@ -511,6 +511,62 @@ mod tests {
     }
 
     #[test]
+    fn saving_takes_over_pushed_screens_and_keeps_to_the_budget() {
+        use crate::mqtt::{Config, Message};
+        let mut a = app();
+        let settings = crate::Settings {
+            mqtt_host: "broker".into(),
+            ..crate::Settings::default()
+        };
+        let mqtt = Config::from_settings(&settings).unwrap().transport();
+        let push = |a: &mut App, body: &str| {
+            let msg = Message {
+                topic: "herald/data/screen/air",
+                payload: body.as_bytes(),
+            };
+            crate::command::handle(&mqtt, a, &Env::default(), &msg)
+        };
+        let body = r#"{"widgets":[{"type":"value","value":"{co2}"}]}"#;
+        push(&mut a, body).unwrap();
+        assert!(a.screens().named("air").is_some_and(|e| !e.saved));
+        assert_eq!(call(&mut a, 0, "PUT", "/api/screens/air", body).0, 200);
+        assert_eq!(
+            a.take_effects(),
+            [
+                Effect::SaveScreens,
+                Effect::ClearPushedScreen { name: "air".into() }
+            ],
+            "taken over: saved, and the retained message cleared"
+        );
+        assert_eq!(push(&mut a, body).unwrap_err().status, 409);
+        push(&mut a, "").unwrap();
+        assert!(
+            a.screens().named("air").is_some(),
+            "the cleared retained message does not remove it"
+        );
+
+        let lifetime = r#"{"lifetime":60,"widgets":[{"type":"clock"}]}"#;
+        assert_eq!(call(&mut a, 0, "PUT", "/api/screens/temp", lifetime).0, 400);
+        let long = format!(
+            r#"{{"widgets":[{{"type":"text","text":"{}"}}]}}"#,
+            "x".repeat(120)
+        );
+        let mut status = 200;
+        for i in 0..7 {
+            status = call(&mut a, 0, "PUT", &format!("/api/screens/s{i}"), &long).0;
+        }
+        assert_eq!(status, 200, "seven short screens fit");
+        let huge = format!(
+            r#"{{"widgets":[{}]}}"#,
+            vec![format!(r#"{{"type":"text","text":"{}"}}"#, "x".repeat(120)); 6].join(",")
+        );
+        let big: Vec<u16> = (0..8)
+            .map(|i| call(&mut a, 0, "PUT", &format!("/api/screens/s{i}"), &huge).0)
+            .collect();
+        assert!(big.contains(&400), "the budget runs out: {big:?}");
+    }
+
+    #[test]
     fn values_over_http() {
         let mut a = app();
         let screen = r#"{"widgets":[{"type":"gauge","label":"Battery","value":"{battery}"}]}"#;
@@ -538,14 +594,20 @@ mod tests {
     }
 
     #[test]
-    fn screens_over_http_are_published_retained() {
+    fn screens_over_http_are_saved_on_the_device() {
         let mut a = app();
         let body = r#"{"title":"Energy","widgets":[{"type":"value","value":3.2,"unit":"kW"}]}"#;
-        assert_eq!(call(&mut a, 0, "PUT", "/api/screens/energy", body).0, 200);
-        assert!(matches!(
-            a.take_effects().as_slice(),
-            [Effect::PublishScreen { name, payload: Some(_) }] if name == "energy"
-        ));
+        let (status, reply) = call(&mut a, 0, "PUT", "/api/screens/energy", body);
+        assert_eq!(status, 200);
+        assert_eq!(reply["saved_bytes"], a.saved_screens_json().len());
+        assert_eq!(a.take_effects(), [Effect::SaveScreens]);
+        let mut restarted = app();
+        assert!(
+            restarted
+                .restore_screens(&a.saved_screens_json())
+                .is_empty()
+        );
+        assert!(restarted.screens().named("energy").is_some_and(|e| e.saved));
         let (_, screens) = call(&mut a, 0, "GET", "/api/screens", "");
         assert_eq!(screens["energy"]["title"], "Energy");
         let (_, state) = call(&mut a, 0, "GET", "/api/state", "");
@@ -558,10 +620,8 @@ mod tests {
 
         assert_eq!(call(&mut a, 0, "PUT", "/api/screens/Bad Name", body).0, 400);
         assert_eq!(call(&mut a, 0, "DELETE", "/api/screens/energy", "").0, 200);
-        assert!(matches!(
-            a.take_effects().as_slice(),
-            [Effect::PublishScreen { payload: None, .. }]
-        ));
+        assert_eq!(a.take_effects(), [Effect::SaveScreens]);
+        assert_eq!(a.saved_screens_json(), "{}");
         assert_eq!(
             call(&mut a, 0, "GET", "/api/state", "").1["view"],
             "home",

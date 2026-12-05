@@ -57,17 +57,18 @@ pub enum Command {
         on: bool,
     },
     GetScreens,
-    /// Adds or replaces a custom screen. `publish` asks for it to be
-    /// published retained on MQTT, for screens that came in over HTTP.
+    /// Adds or replaces a custom screen: saved on the device when it came
+    /// over HTTP (`save`), kept in RAM when pushed over MQTT.
     PutScreen {
         name: String,
         /// The JSON as sent; its text may hold placeholders.
         screen: Value,
-        publish: bool,
+        save: bool,
     },
+    /// Removes a screen; `save` as for [`Command::PutScreen`].
     DeleteScreen {
         name: String,
-        publish: bool,
+        save: bool,
     },
     GetValues,
     /// Sets a value; `None` removes it.
@@ -300,19 +301,23 @@ pub fn execute(app: &mut App, env: &Env, command: Command) -> Result<Reply, Reje
             }
             ok()
         }
-        Command::PutScreen {
-            name,
-            screen,
-            publish,
-        } => put_screen(app, env, name, screen, publish)?,
+        Command::PutScreen { name, screen, save } => {
+            return put_screen(app, env, &name, screen, save).map(Reply::Json);
+        }
         // Idempotent: clearing a screen on the broker echoes back here.
-        Command::DeleteScreen { name, publish } => {
-            app.remove_screen(&name);
-            if publish {
-                app.push_effect(Effect::PublishScreen {
-                    name,
-                    payload: None,
-                });
+        // An MQTT message never removes a saved screen: clearing the
+        // retained message after a takeover arrives here too.
+        Command::DeleteScreen { name, save } => {
+            let entry = app.screens().named(&name).map(|e| e.saved);
+            match entry {
+                Some(true) if !save => {}
+                Some(saved) => {
+                    app.remove_screen(&name);
+                    if save && !saved {
+                        app.push_effect(Effect::ClearPushedScreen { name });
+                    }
+                }
+                None => {}
             }
             ok()
         }
@@ -329,20 +334,25 @@ pub fn execute(app: &mut App, env: &Env, command: Command) -> Result<Reply, Reje
 fn put_screen(
     app: &mut App,
     env: &Env,
-    name: String,
+    name: &str,
     template: Value,
-    publish: bool,
+    save: bool,
 ) -> Result<Value, Rejection> {
-    let payload = publish.then(|| template.to_string());
-    app.put_screen(&name, template, env.now_ms)
-        .map_err(|e| reject(400, e))?;
-    if let Some(payload) = payload {
-        app.push_effect(Effect::PublishScreen {
-            name,
-            payload: Some(payload),
-        });
+    if save {
+        let bytes = app
+            .save_screen(name, template, env.now_ms)
+            .map_err(|e| reject(400, e))?;
+        Ok(json!({
+            "ok": true,
+            "saved_bytes": bytes,
+            "saved_max": crate::app::SAVED_SCREENS_MAX,
+        }))
+    } else {
+        let saved = app.screens().named(name).is_some_and(|e| e.saved);
+        app.push_screen(name, template, env.now_ms)
+            .map_err(|e| reject(if saved { 409 } else { 400 }, e))?;
+        Ok(json!({ "ok": true }))
     }
-    Ok(ok())
 }
 
 fn patch_settings(app: &mut App, patch: Map<String, Value>) -> Result<Value, Rejection> {

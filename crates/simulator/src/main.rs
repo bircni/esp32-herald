@@ -56,6 +56,7 @@ macro_rules! warn {
 }
 
 const SETTINGS_FILE: &str = "sim-settings.json";
+const SCREENS_FILE: &str = "sim-screens.json";
 const CALIBRATION_FILE: &str = "sim-calibration.json";
 const TICK: Duration = Duration::from_millis(30);
 
@@ -64,7 +65,8 @@ struct Shared {
     net: Mutex<NetState>,
     mqtt: Mutex<Option<bool>>,
     /// Screens to publish retained on MQTT: name and payload (`None` clears).
-    outbox: Mutex<Vec<(String, Option<String>)>>,
+    /// Pushed screens whose retained message to clear.
+    outbox: Mutex<Vec<String>>,
     start: Instant,
     /// Where settings are stored; `None` keeps everything in memory.
     storage: Option<PathBuf>,
@@ -114,11 +116,18 @@ impl Shared {
                     say!("[wifi] credentials for {ssid:?} saved, reconnecting");
                     *self.net.lock().unwrap_or_else(PoisonError::into_inner) = connected_net();
                 }
-                Effect::PublishScreen { name, payload } => {
+                Effect::SaveScreens => {
+                    let saved = app.saved_screens_json();
+                    self.save(
+                        SCREENS_FILE,
+                        &serde_json::from_str(&saved).unwrap_or_default(),
+                    );
+                }
+                Effect::ClearPushedScreen { name } => {
                     self.outbox
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .push((name, payload));
+                        .push(name);
                 }
                 Effect::Restart => say!("[system] restart requested (ignored in the simulator)"),
             }
@@ -236,8 +245,17 @@ fn main() {
     // The mouse already reports screen coordinates.
     let board = args.board;
     let calibration = (!args.calibrate).then(|| Calibration::identity(board.width, board.height));
+    let mut app = App::new(board, settings, calibration);
+    if let Some(saved) = storage
+        .as_deref()
+        .and_then(|dir| load::<serde_json::Value>(dir, SCREENS_FILE))
+    {
+        for problem in app.restore_screens(&saved.to_string()) {
+            eprintln!("{problem}");
+        }
+    }
     let shared = Arc::new(Shared {
-        app: Mutex::new(App::new(board, settings, calibration)),
+        app: Mutex::new(app),
         net: Mutex::new(if args.setup {
             setup_net()
         } else {
@@ -724,11 +742,9 @@ fn run_mqtt(shared: Arc<Shared>) {
                 let outbox = std::mem::take(
                     &mut *shared.outbox.lock().unwrap_or_else(PoisonError::into_inner),
                 );
-                for (name, payload) in outbox {
+                for name in outbox {
                     let topic = c.config.screen_topic(&name);
-                    let _ = c
-                        .client
-                        .try_publish(topic, qos, true, payload.unwrap_or_default());
+                    let _ = c.client.try_publish(topic, qos, true, "");
                 }
                 for line in ui::logbuf::take_pending() {
                     let _ = c.client.try_publish(c.config.log_topic(), qos, false, line);

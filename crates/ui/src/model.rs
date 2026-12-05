@@ -635,12 +635,12 @@ pub enum Effect {
         ssid: String,
         password: String,
     },
-    /// Publish a custom screen retained on `<prefix>/data/screen/<name>`, so the
-    /// broker keeps it; `None` clears it. Only for screens that came in
-    /// over HTTP: those from MQTT are already on the broker.
-    PublishScreen {
+    /// Store [`crate::App::saved_screens_json`] on the device.
+    SaveScreens,
+    /// Clear the retained `<prefix>/data/screen/<name>`: the screen is now
+    /// saved on the device, or was deleted in the web app.
+    ClearPushedScreen {
         name: String,
-        payload: Option<String>,
     },
     Restart,
 }

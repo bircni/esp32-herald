@@ -174,7 +174,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 
   <section data-page="screens" hidden>
     <div class="head"><h1>Screens</h1><span class="muted">Your own views, built from widgets</span></div>
-    <p class="muted">A screen is a retained MQTT message on <code id="s-topic"></code>. Publishing here sends it through the device to the broker, so it comes back after a restart. Home Assistant can update the values by publishing the same JSON.</p>
+    <p class="muted">Screens made here are saved on the device. Write <code>{name}</code> where a value goes and publish the value to <code id="s-topic"></code>; screens can also be pushed whole over MQTT.</p>
     <ul class="list" id="s-list"></ul>
     <div class="controls"><button class="primary" id="s-new">New screen</button></div>
     <div id="editor" hidden>
@@ -196,7 +196,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
           <p class="muted small">Edit directly, or copy it into a Home Assistant automation.</p>
           <textarea id="e-json" rows="8" spellcheck="false"></textarea>
           <div class="controls"><button id="e-json-apply">Apply JSON</button><button id="e-copy">Copy JSON</button></div>
-          <div class="savebar"><span class="msg" id="e-msg">Not published yet</span><button id="e-cancel">Close</button><button class="primary" id="e-publish">Publish</button></div>
+          <div class="savebar"><span class="msg" id="e-msg">Not saved yet</span><button id="e-cancel">Close</button><button class="primary" id="e-publish">Save</button></div>
         </div>
         <div class="preview"><div class="bezel"><div class="screen" style="cursor:default"><div class="dev" id="e-dev"></div></div></div><p class="mirror-hint">Preview, drawn here in the browser.</p></div>
       </div>
@@ -519,7 +519,7 @@ function renderFeed(){
   $("f-list").innerHTML=it.length?it.map(i=>{const c=col(i.color)||COLORS.grey;return`<li>${i.icon&&IC[i.icon]?`<span class="ic">${svg(IC[i.icon],18,c)}</span>`:`<span class="sw" style="background:${c}"></span>`}<div class="grow"><div class="t">${esc(i.text)}</div><div class="sub">${esc(i.id)}, ${i.detail?esc(i.detail)+", ":""}${i.age_s<60?"just now":ageStr(i.age_s)+" ago"}${i.remaining_s!=null?", disappears in "+ageStr(i.remaining_s).replace("now","under a minute"):""}</div></div><button class="icon" data-del="${esc(i.id)}" aria-label="Remove ${esc(i.text)}">&times;</button></li>`}).join(""):'<li class="empty">Nothing in the feed. Items appear here when another system sends them.</li>';
 }
 function renderScreensList(){
-  $("s-topic").textContent=(S.mqtt_prefix||"herald")+"/data/screen/<name>";
+  $("s-topic").textContent=(S.mqtt_prefix||"herald")+"/data/value/<name>";
   const names=Object.keys(screens).sort(),key=JSON.stringify(screens);if($("s-list").dataset.k===key)return;$("s-list").dataset.k=key;
   $("s-list").innerHTML=names.length?names.map(n=>{const s=screens[n]||{},k=(s.widgets||[]).length;return`<li><div class="grow"><div class="t">${esc(s.title||n)}</div><div class="sub">${esc(n)}, ${k} ${k===1?"widget":"widgets"}${s.lifetime?", disappears after "+s.lifetime+" s without an update":""}</div></div><button data-show="${esc(n)}">Show</button><button data-edit="${esc(n)}">Edit</button><button class="icon danger" data-sdel="${esc(n)}" aria-label="Delete ${esc(n)}">&times;</button></li>`}).join(""):'<li class="empty">No screens yet. Create one here, or publish one over MQTT.</li>';
 }
@@ -695,7 +695,7 @@ function openEditor(name){
   if(!Array.isArray(ed.widgets))ed.widgets=[];
   $("editor").hidden=false;$("e-head").textContent=name?"Edit "+name:"New screen";
   $("e-name").value=name||"";$("e-name").disabled=!!name;$("e-title").value=ed.title||"";$("e-life").value=ed.lifetime||"";$("e-name-err").textContent="";
-  const m=$("e-msg");m.textContent=name?"Published":"Not published yet";m.classList.remove("err");
+  const m=$("e-msg");m.textContent=name?"Saved on the device":"Not saved yet";m.classList.remove("err");
   drawWidgets();syncJson();$("editor").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
 }
 function fieldHtml(i,[k,t,l],w){
@@ -733,7 +733,7 @@ $("e-publish").onclick=async()=>{
   const name=$("e-name").value.trim().toLowerCase();
   if(!/^[a-z0-9_-]{1,24}$/.test(name)){$("e-name-err").textContent="Use 1 to 24 characters: a to z, 0 to 9, - and _.";$("e-name").focus();return}
   $("e-name-err").textContent="";$("e-publish").disabled=true;
-  try{await api("PUT","/api/screens/"+encodeURIComponent(name),ed);screens[name]=JSON.parse(JSON.stringify(ed));$("e-name").disabled=true;$("e-head").textContent="Edit "+name;$("e-msg").textContent="Published";toast("Published "+name);etag="";poll()}
+  try{await api("PUT","/api/screens/"+encodeURIComponent(name),ed);screens[name]=JSON.parse(JSON.stringify(ed));$("e-name").disabled=true;$("e-head").textContent="Edit "+name;$("e-msg").textContent="Saved on the device";toast("Saved "+name);etag="";poll()}
   catch(e){const m=$("e-msg");m.textContent=e.message;m.classList.add("err")}
   finally{$("e-publish").disabled=false}
 };

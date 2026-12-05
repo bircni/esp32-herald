@@ -1,8 +1,9 @@
 //! Custom screens: whole views that other machines define, AWTRIX style.
 //!
-//! They arrive as retained MQTT messages (`<prefix>/data/screen/<name>`) or over
-//! HTTP, live in RAM, and join navigation and rotation next to the built-in
-//! views. See [`Screen`] for the format.
+//! They are saved on the device (made in the web app, or sent over HTTP),
+//! or pushed as MQTT messages (`<prefix>/data/screen/<name>`), which live
+//! in RAM. Both join navigation and rotation next to the built-in views.
+//! See [`Screen`] for the format.
 //!
 //! A screen is kept as its template, the JSON as sent, whose text may hold
 //! placeholders (see [`crate::values`]); what is drawn is the template
@@ -372,6 +373,8 @@ pub struct Entry {
     pub keys: BTreeSet<String>,
     /// The template filled with the current values: what is drawn.
     pub screen: Screen,
+    /// Saved on the device; otherwise pushed over MQTT and kept in RAM.
+    pub saved: bool,
     /// When it disappears, from `lifetime`.
     pub until_ms: Option<u64>,
     /// Hash of the content, for redraw keys; computed once on arrival.
@@ -399,6 +402,7 @@ impl Screens {
         template: Value,
         values: &Values,
         now_ms: u64,
+        saved: bool,
     ) -> Result<u8, String> {
         if !valid_name(name) {
             return Err(format!(
@@ -428,6 +432,7 @@ impl Screens {
             template,
             key: content_key(&screen),
             screen,
+            saved,
             until_ms,
         };
         let cell = &mut self.slots[usize::from(slot)];
@@ -488,6 +493,23 @@ impl Screens {
                 self.rev += 1;
             }
         }
+    }
+
+    /// The screen called `name`.
+    #[must_use]
+    pub fn named(&self, name: &str) -> Option<&Entry> {
+        self.get(self.slot(name)?)
+    }
+
+    /// The saved screens' templates by name, as stored on the device.
+    #[must_use]
+    pub fn saved(&self) -> serde_json::Map<String, Value> {
+        self.slots
+            .iter()
+            .flatten()
+            .filter(|e| e.saved)
+            .map(|e| (e.name.clone(), e.template.clone()))
+            .collect()
     }
 
     #[must_use]
@@ -732,23 +754,27 @@ mod tests {
         let clock = || serde_json::json!({"widgets": [{"type": "clock"}]});
         let none = Values::default();
         let mut s = Screens::default();
-        let zed = s.put("zed", clock(), &none, 0).unwrap();
-        let alpha = s.put("alpha", clock(), &none, 0).unwrap();
+        let zed = s.put("zed", clock(), &none, 0, false).unwrap();
+        let alpha = s.put("alpha", clock(), &none, 0, false).unwrap();
         assert_eq!(s.ordered(), [alpha, zed], "ordered by name");
         let rev = s.rev();
-        assert_eq!(s.put("zed", clock(), &none, 0).unwrap(), zed, "same slot");
+        assert_eq!(
+            s.put("zed", clock(), &none, 0, false).unwrap(),
+            zed,
+            "same slot"
+        );
         assert_eq!(s.rev(), rev, "unchanged screen keeps the revision");
-        s.put("Bad Name", clock(), &none, 0).unwrap_err();
+        s.put("Bad Name", clock(), &none, 0, false).unwrap_err();
         for i in 0..MAX_SCREENS - 2 {
-            s.put(&format!("s{i}"), clock(), &none, 0).unwrap();
+            s.put(&format!("s{i}"), clock(), &none, 0, false).unwrap();
         }
         assert!(
-            s.put("one-too-many", clock(), &none, 0)
+            s.put("one-too-many", clock(), &none, 0, false)
                 .unwrap_err()
                 .contains("at most")
         );
         for taken in ["home", "forecast", "calendar", "screens"] {
-            let err = s.put(taken, clock(), &none, 0).unwrap_err();
+            let err = s.put(taken, clock(), &none, 0, false).unwrap_err();
             assert!(err.contains("built-in"), "{taken}: {err}");
         }
         assert!(s.remove("alpha"));
@@ -760,7 +786,8 @@ mod tests {
     fn lifetime_removes_stale_screens() {
         let mut s = Screens::default();
         let screen = serde_json::json!({"lifetime": 10, "widgets": [{"type": "clock"}]});
-        s.put("temp", screen, &Values::default(), 1_000).unwrap();
+        s.put("temp", screen, &Values::default(), 1_000, false)
+            .unwrap();
         s.expire(10_999);
         assert!(s.slot("temp").is_some());
         s.expire(11_000);
@@ -784,7 +811,7 @@ mod tests {
         ]});
         let mut values = Values::default();
         let mut s = Screens::default();
-        let slot = s.put("power", template, &values, 0).unwrap();
+        let slot = s.put("power", template, &values, 0, false).unwrap();
         let shown = |s: &Screens| s.get(slot).unwrap().screen.clone();
         // Nothing set yet: dashes, labels kept.
         let first = shown(&s);

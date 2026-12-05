@@ -86,14 +86,10 @@ impl MqttLink {
                 Err(e) => log::warn!("MQTT subscribe failed: {e:#}"),
             }
         }
-        for (name, payload) in shared.take_outbox() {
+        for name in shared.take_outbox() {
             let topic = r.config.screen_topic(&name);
-            let payload = payload.unwrap_or_default();
-            if let Err(e) = r
-                .client
-                .enqueue(&topic, QoS::AtLeastOnce, true, payload.as_bytes())
-            {
-                log::warn!("MQTT publish of screen {name} failed: {e}");
+            if let Err(e) = r.client.enqueue(&topic, QoS::AtLeastOnce, true, &[]) {
+                log::warn!("MQTT clearing screen {name} failed: {e}");
             }
         }
         for line in ui::logbuf::take_pending() {

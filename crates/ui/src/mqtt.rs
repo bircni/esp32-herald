@@ -206,14 +206,13 @@ impl Transport for Mqtt {
             return Ok(if blank {
                 Command::DeleteScreen {
                     name: name.into(),
-                    publish: false,
+                    save: false,
                 }
             } else {
                 Command::PutScreen {
                     name: name.into(),
                     screen: parse_json::<Value>(msg.payload)?,
-                    // Already on the broker.
-                    publish: false,
+                    save: false,
                 }
             });
         }

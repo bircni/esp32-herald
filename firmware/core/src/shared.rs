@@ -21,9 +21,9 @@ pub struct Shared {
     rssi: Mutex<Option<i8>>,
     /// The running firmware slot, e.g. `ota_0`.
     firmware_slot: Option<String>,
-    /// Custom screens to publish retained on MQTT: name and payload
-    /// (`None` clears). Drained by the MQTT link.
-    outbox: Mutex<Vec<(String, Option<String>)>>,
+    /// Pushed screens whose retained MQTT message to clear. Drained by
+    /// the MQTT link.
+    outbox: Mutex<Vec<String>>,
     storage: Mutex<Storage>,
     beeps: Mutex<Vec<Beep>>,
     /// Monotonic time at which to restart, if one is pending.
@@ -81,8 +81,9 @@ impl Shared {
         *lock(&self.rssi) = rssi;
     }
 
-    /// Screens waiting to be published, and forgets them.
-    pub fn take_outbox(&self) -> Vec<(String, Option<String>)> {
+    /// Screens whose retained message waits to be cleared, and forgets
+    /// them.
+    pub fn take_outbox(&self) -> Vec<String> {
         std::mem::take(&mut *lock(&self.outbox))
     }
 
@@ -131,9 +132,10 @@ impl Shared {
                     lock(&self.storage).save_wifi(&WifiCredentials { ssid, password });
                     self.schedule_restart();
                 }
-                Effect::PublishScreen { name, payload } => {
-                    lock(&self.outbox).push((name, payload));
+                Effect::SaveScreens => {
+                    lock(&self.storage).save_screens(&app.saved_screens_json());
                 }
+                Effect::ClearPushedScreen { name } => lock(&self.outbox).push(name),
                 Effect::Restart => {
                     log::info!("restart requested");
                     self.schedule_restart();

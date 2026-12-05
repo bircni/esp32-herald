@@ -20,6 +20,11 @@ use crate::{
     weather::{self, Weather},
 };
 
+/// Most bytes the saved screens may take on the device (compact JSON).
+/// The NVS partition is 20 KB on every board; settings and `WiFi` take
+/// about 2 KB.
+pub const SAVED_SCREENS_MAX: usize = 10 * 1024;
+
 /// After a touch, rotation waits this long before it moves on.
 pub const ROTATE_TOUCH_PAUSE_MS: u64 = 60_000;
 
@@ -269,15 +274,86 @@ impl App {
         self.menu_open = false;
     }
 
-    /// Adds or replaces a custom screen, from its template (the JSON as
-    /// sent, placeholders and all).
+    /// Saves a custom screen on the device, from its template (the JSON as
+    /// sent, placeholders and all). A screen of that name pushed over MQTT
+    /// is taken over: its retained message is cleared. Returns how many
+    /// bytes the saved screens take now.
     ///
     /// # Errors
-    /// When the screen is invalid or all slots are taken.
-    pub fn put_screen(&mut self, name: &str, template: Value, now_ms: u64) -> Result<(), String> {
+    /// When the screen is invalid, has a lifetime, all slots are taken or
+    /// the saved screens would not fit.
+    pub fn save_screen(
+        &mut self,
+        name: &str,
+        template: Value,
+        now_ms: u64,
+    ) -> Result<usize, String> {
+        if template.get("lifetime").is_some() {
+            return Err(
+                "lifetime is for screens pushed over MQTT; a saved screen stays until deleted"
+                    .to_owned(),
+            );
+        }
+        let mut saved = self.screens.saved();
+        saved.insert(name.to_owned(), template.clone());
+        let bytes = Value::Object(saved).to_string().len();
+        if bytes > SAVED_SCREENS_MAX {
+            return Err(format!(
+                "the saved screens would take {:.1} KB, more than the {} KB the device keeps",
+                bytes as f32 / 1024.0,
+                SAVED_SCREENS_MAX / 1024
+            ));
+        }
+        let pushed = self.screens.named(name).is_some_and(|e| !e.saved);
         self.screens
-            .put(name, template, &self.values, now_ms)
+            .put(name, template, &self.values, now_ms, true)?;
+        self.push_effect(Effect::SaveScreens);
+        if pushed {
+            self.push_effect(Effect::ClearPushedScreen {
+                name: name.to_owned(),
+            });
+        }
+        Ok(bytes)
+    }
+
+    /// Adds or replaces a screen pushed over MQTT, kept in RAM.
+    ///
+    /// # Errors
+    /// When the screen is invalid, all slots are taken, or a screen of
+    /// that name is saved on the device.
+    pub fn push_screen(&mut self, name: &str, template: Value, now_ms: u64) -> Result<(), String> {
+        if self.screens.named(name).is_some_and(|e| e.saved) {
+            return Err(format!(
+                "{name:?} is saved on the device; send its values instead"
+            ));
+        }
+        self.screens
+            .put(name, template, &self.values, now_ms, false)
             .map(|_| ())
+    }
+
+    /// Puts back the screens saved on the device, at start-up. Ones that
+    /// no longer pass the checks are dropped; returns why, for the log.
+    pub fn restore_screens(&mut self, json: &str) -> Vec<String> {
+        let saved: serde_json::Map<String, Value> = match serde_json::from_str(json) {
+            Ok(saved) => saved,
+            Err(e) => return vec![format!("saved screens are not valid, ignoring them: {e}")],
+        };
+        saved
+            .into_iter()
+            .filter_map(|(name, template)| {
+                self.screens
+                    .put(&name, template, &self.values, 0, true)
+                    .err()
+                    .map(|e| format!("saved screen {name:?} dropped: {e}"))
+            })
+            .collect()
+    }
+
+    /// The saved screens, as the platform stores them.
+    #[must_use]
+    pub fn saved_screens_json(&self) -> String {
+        Value::Object(self.screens.saved()).to_string()
     }
 
     #[must_use]
@@ -297,8 +373,13 @@ impl App {
         Ok(())
     }
 
+    /// Removes a screen; a saved one is also removed from the device.
     pub fn remove_screen(&mut self, name: &str) -> bool {
+        let saved = self.screens.named(name).is_some_and(|e| e.saved);
         let removed = self.screens.remove(name);
+        if saved {
+            self.push_effect(Effect::SaveScreens);
+        }
         self.leave_missing_screen();
         removed
     }

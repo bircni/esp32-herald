@@ -116,7 +116,12 @@ where
     shared::set_timezone(&timezone);
     // Ignored by the app on boards without touch.
     let calibration = storage.calibration();
-    let app = App::new(B::PROFILE, settings, calibration);
+    let mut app = App::new(B::PROFILE, settings, calibration);
+    if let Some(saved) = storage.screens() {
+        for problem in app.restore_screens(&saved) {
+            log::warn!("{problem}");
+        }
+    }
     let shared = Arc::new(Shared::new(app, storage, net::running_slot()));
     if B::NETWORK {
         net::spawn(Arc::clone(&shared), modem, sysloop, nvs)?;
