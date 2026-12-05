@@ -245,21 +245,15 @@ impl FramePresenter {
         if !self.force_full && self.shown.as_ref() == Some(frame) {
             return None;
         }
-        // A new page changes most of the screen; partial refreshes leave
-        // a visible trace of it.
-        let mostly_new = self.shown.as_ref().is_none_or(|old| {
-            if (old.width, old.height) != (frame.width, frame.height) {
-                return true;
-            }
-            let changed = old
-                .bits
-                .iter()
-                .zip(&frame.bits)
-                .filter(|(a, b)| a != b)
-                .count();
-            changed * 2 > frame.bits.len()
-        });
-        let full = self.force_full || mostly_new || self.partials + 1 >= FULL_EVERY;
+        // A new page is a partial refresh too: a full one flashes black
+        // and white for seconds, which rotating pages would do every few
+        // seconds. Ghosting is cleared by the full refresh every
+        // `FULL_EVERY`.
+        let resized = self
+            .shown
+            .as_ref()
+            .is_none_or(|old| (old.width, old.height) != (frame.width, frame.height));
+        let full = self.force_full || resized || self.partials + 1 >= FULL_EVERY;
         self.force_full = false;
         self.shown = Some(frame.clone());
         if full {
@@ -425,6 +419,12 @@ mod tests {
 
         a.act(Action::Refresh, &e);
         assert_eq!(p.next(&mut a, &e).map(|f| f.1), Some(Refresh::Full));
+        a.act(Action::Next, &e);
+        assert_eq!(
+            p.next(&mut a, &e).map(|f| f.1),
+            Some(Refresh::Partial),
+            "another page, without the flash of a full refresh"
+        );
         a.settings.upside_down = true;
         assert_eq!(
             p.next(&mut a, &e).map(|f| f.1),
