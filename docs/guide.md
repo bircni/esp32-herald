@@ -52,6 +52,12 @@ costs nothing; all rendering happens in the browser.
 | Forecast | Temperature curve and rain chance for the next 12 hours, cards for four days |
 | Calendar | Weekday and date, ISO week, the month grid, sunrise, sunset and daylight |
 | Your screens | Custom screens, ordered by name |
+| Info | Address, WiFi, MQTT, topic prefix, battery, firmware, language, theme. Last in the page order, reached with the buttons or the web app, never by rotation, and without a dot |
+
+Home, forecast and calendar can be edited like your own screens (web app:
+Screens); until then they are drawn as made. Deleting an edited page brings
+it back. On e-paper, forecast and calendar are part of the dashboard unless
+edited, then they become pages of their own.
 
 With rotation on, the device moves to the next view every `rotate_secs`
 seconds, through `rotate_views` (view names, screen names, or `screens` for
@@ -67,12 +73,19 @@ it for `sleep_secs` (at least 30 s); a touch on a dark screen only wakes it.
 
 ![A custom screen with window and door icons, a grid of temperatures and a countdown](images/screen-house.png)
 
-A screen is a retained MQTT message on `<prefix>/data/screen/<name>` (or
-`PUT /api/screens/<name>`), with an optional title and 1 to 6 widgets laid out
-automatically: 1 full, 2 side by side, 3 in a row, 4 as 2x2, 5–6 as 3x2. Up to
-8 screens, 4 KB each; `lifetime` (seconds) removes a screen that is not
-updated; an empty message removes it. Names are `a-z 0-9 - _`, and not the
-name of a built-in view.
+Screens made in the web app (or sent with `PUT /api/screens/<name>`) are
+saved on the device, 10 KB for all of them. Write `{key}` where a value goes
+and publish the values (see [Values and placeholders](mqtt-and-http.md#values-and-placeholders));
+a screen's layout is sent once. Screens can also be pushed whole as MQTT
+messages on `<prefix>/data/screen/<name>`, kept in RAM, where `lifetime`
+(seconds) removes a screen that is not updated.
+
+A screen has an optional title and 1 to 12 widgets, laid out by count (1
+full, 2 side by side, 3 in a row, 4 as 2x2, 5–6 as 3x2, more in rows of
+four) or in a grid: `"grid": {"cols": 3, "rows": 2}` (up to 8x8), each
+widget taking its `span` (`[columns, rows]`) at the first free place, row by
+row. `"frame": false` drops a widget's card. Up to 8 screens; names are
+`a-z 0-9 - _`, and not the name of a built-in view.
 
 ```json
 {"title": "Energy", "lifetime": 900, "widgets": [
@@ -97,11 +110,24 @@ name of a built-in view.
 | `text` | `text` (up to 120 characters, wrapped), `size` (`small`, `medium`, `large`), `color` |
 | `icon` | `icon`, `label`, `value`, `color` |
 | `clock`, `weather` | no fields |
+| `date`, `hours`, `days`, `feed`, `month`, `sun` | no fields: the date, the next hours and days of the forecast, the feed, this month, sunrise and sunset |
 
 Colours are `red`, `yellow`, `blue`, `green`, `grey`, `white`, `accent`,
 `"#RRGGBB"` or `[r, g, b]`. Icons: `window`, `door`, `temperature`,
 `humidity`, `water`, `power`, `sun`, `moon`, `battery`, `mail`, `check`,
-`warning`, `info`, `home`, `car`, `music`, `clock`, `bell`, `wind`. Numbers
-may also be strings, as Home Assistant templates render them. To change a
-value, publish the screen again; the device repaints only the widgets that
-changed.
+`warning`, `info`, `home`, `car`, `music`, `clock`, `bell`, `wind`, or the
+name of an icon of your own: a small one-colour picture uploaded in the web
+app (`PUT /api/icons/<name>`, up to 16 icons of 32x32). Numbers may also be
+strings, as Home Assistant templates render them.
+
+`icon` and `color` may follow the value: give a list of rules, the first
+that matches wins.
+
+```json
+{"type": "icon", "label": "Outside", "value": "{outside}",
+ "icon": [{"below": 0, "icon": "warning"}, {"above": 25, "icon": "sun"}, {"icon": "temperature"}],
+ "color": [{"above": 25, "color": "red"}]}
+```
+
+A rule compares the widget's `value`, or its own `of` (e.g. `"of": "{door}"`),
+with `below`, `above` or `is`; a rule without a condition always matches.

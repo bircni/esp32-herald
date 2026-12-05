@@ -31,8 +31,14 @@ landscape (chosen on the web app's Display page) it is three columns:
 - **Feed** of short items over MQTT or HTTP, most urgent first, with colours,
   icons and how long each state has lasted.
 - **Weather and forecast** pushed from Home Assistant, plus a calendar view.
-- **Custom screens** from 11 widget types (values, gauges, charts, lists,
-  countdowns, …), sent as retained MQTT messages; they join the rotation.
+- **Screens you design** in the web app from 17 widget types (values,
+  gauges, charts, lists, countdowns, the forecast, the feed, a month, …),
+  in a grid, saved on the device. Placeholders like `{solar}` take values
+  sent over MQTT or bound to any topic (zigbee2mqtt, Home Assistant
+  statestream). The built-in pages can be edited too, and icons can be
+  your own.
+- **Info page** with the address, MQTT, battery and firmware, one button
+  press away.
 - **Web app** with a live mirror you can tap, a screen builder, settings,
   logs and firmware updates over WiFi.
 - **Night mode**, auto-rotation, a setup page that opens by itself on your

@@ -209,7 +209,7 @@ the reTerminal and in the simulator. Commit per step.
 6. **Designer.** The new editor described above, with the per-board
    preview, sample values and the icon picker.
 6b. **Own icons.** Upload and store icons on the device.
-7. **Docs.** `docs/mqtt-and-http.md`, the guide, README.
+7. **Docs.** (done) `docs/mqtt-and-http.md`, the guide, README.
 
 ## Open questions
 
