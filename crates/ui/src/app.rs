@@ -462,12 +462,16 @@ impl App {
             self.weather = None;
         }
         self.night_now = self.settings.is_night(env.local.as_ref());
-        self.night_dim = self.night_now && now >= self.night_wake_until_ms;
+        // Sleep and night dimming switch a backlight; a screen without one
+        // (e-paper) keeps showing, and its buttons always act.
+        let lit = self.profile.backlight;
+        self.night_dim = lit && self.night_now && now >= self.night_wake_until_ms;
         if !matches!(env.net, NetState::Setup { .. }) {
             self.setup_dismissed = false;
         }
 
-        if !self.asleep
+        if lit
+            && !self.asleep
             && self.settings.sleep_secs > 0
             && now.saturating_sub(self.last_activity_ms)
                 >= u64::from(self.settings.sleep_secs) * 1000
@@ -690,6 +694,20 @@ mod tests {
         assert_eq!(a.view(), ViewId::Home, "the wake-up press did nothing else");
         a.act(Action::Next, &env_at(2_000, 12));
         assert_eq!(a.view(), ViewId::Forecast);
+    }
+
+    #[test]
+    fn only_a_backlight_goes_to_sleep() {
+        let idle = Env {
+            now_ms: 3_600_000,
+            ..Env::default()
+        };
+        let mut paper = App::new(Profile::CROWPANEL_579, Settings::default(), None);
+        paper.tick(&idle);
+        assert!(!paper.is_asleep(), "e-paper has no backlight to switch off");
+        let mut tft = App::new(Profile::FREENOVE_35, Settings::default(), None);
+        tft.tick(&idle);
+        assert!(tft.is_asleep());
     }
 
     #[test]
