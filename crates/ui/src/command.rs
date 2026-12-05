@@ -475,15 +475,17 @@ pub fn state(app: &App, env: &Env) -> Value {
         Some(true) => "connected",
     };
     let s = app.settings();
-    let views: Vec<Value> = app
-        .nav_order()
+    // The pages the layout steps through: on e-paper the forecast and the
+    // calendar are part of the dashboard, not pages of their own.
+    let (pages, current) = app.layout().pages(app);
+    let views: Vec<Value> = pages
         .into_iter()
         .map(|v| json!({ "name": app.view_name(v), "custom": v.built_in_name().is_none() }))
         .collect();
     json!({
         "version": crate::VERSION,
         "uptime_s": env.now_ms / 1000,
-        "view": app.view_name(app.view()),
+        "view": app.view_name(current),
         "views": views,
         "asleep": app.is_asleep(),
         "night": app.is_night(),
@@ -533,7 +535,7 @@ pub fn state(app: &App, env: &Env) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Calibration, ItemColor};
+    use crate::model::{Calibration, ItemColor, ViewId};
 
     fn app() -> App {
         App::new(
@@ -575,6 +577,13 @@ mod tests {
             ),
             (Some(272), Some(false))
         );
+        assert_eq!(
+            s["views"].as_array().map(Vec::len),
+            Some(1),
+            "e-paper pages: only the dashboard"
+        );
+        paper.set_view(ViewId::Forecast, 0);
+        assert_eq!(state(&paper, &env)["view"], "home", "the page shown");
         let frame = crate::present::FramePresenter::new(50).render(&paper, &env);
         paper.set_shown_frame(frame);
         assert_eq!(state(&paper, &env)["frame"], "1");

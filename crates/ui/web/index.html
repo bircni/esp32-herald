@@ -505,6 +505,7 @@ function renderOverview(){
   $("sleep").hidden=!S.asleep;
   const vb=$("viewbar"),names=(S.views||[]).map(v=>v.name).join();
   if(vb.dataset.names!==names){vb.dataset.names=names;vb.innerHTML=(S.views||[]).map(v=>`<button data-view="${esc(v.name)}">${esc(v.name[0].toUpperCase()+v.name.slice(1))}</button>`).join("")}
+  vb.hidden=(S.views||[]).length<2;
   for(const b of vb.children)b.setAttribute("aria-pressed",b.dataset.view===S.view);
   $("power").setAttribute("aria-pressed",String(!S.asleep));$("power").textContent=S.asleep?"Display off":"Display on";
   if(document.activeElement!==$("o-bright")){$("o-bright").value=S.brightness;$("o-bright-v").textContent=S.brightness+"%"}
