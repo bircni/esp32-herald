@@ -19,6 +19,7 @@
 //! | `<prefix>/cmd/clear`        | anything: empties the feed           |
 //! | `<prefix>/cmd/screen`       | `home` or `{"screen":"home"}`: what to show |
 //! | `<prefix>/cmd/settings`     | any subset of the settings           |
+//! | any bound topic             | fills the values bound to it (setting `bindings`) |
 //!
 //! Whatever arrives is shown; the device does not care whether the broker
 //! kept a message (retained) or it was just sent. An empty payload is how
@@ -56,6 +57,8 @@ pub struct Config {
     /// Only for clearing the retained status of older versions, which
     /// published under `<prefix>/state/<hostname>/`.
     pub hostname: String,
+    /// Other topics that feed values (see [`crate::values::Binding`]).
+    pub bound: Vec<String>,
 }
 
 impl Config {
@@ -68,6 +71,13 @@ impl Config {
             password: s.mqtt_password.clone(),
             prefix: s.mqtt_prefix.clone(),
             hostname: s.hostname.clone(),
+            bound: s
+                .bindings
+                .values()
+                .map(|b| b.topic.clone())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect(),
         })
     }
 
@@ -77,7 +87,7 @@ impl Config {
     }
 
     #[must_use]
-    pub fn subscriptions(&self) -> [String; 5] {
+    pub fn subscriptions(&self) -> Vec<String> {
         let p = &self.prefix;
         [
             format!("{p}/data/item/+"),
@@ -86,6 +96,9 @@ impl Config {
             format!("{p}/data/weather"),
             format!("{p}/cmd/+"),
         ]
+        .into_iter()
+        .chain(self.bound.iter().cloned())
+        .collect()
     }
 
     /// One of this device's own topics.
@@ -166,6 +179,17 @@ impl Transport for Mqtt {
     fn decode(&self, app: &App, msg: &Message<'_>) -> Result<Command, Rejection> {
         if msg.payload.len() > MAX_PAYLOAD {
             return Err(reject(413, "payload too large"));
+        }
+        if app
+            .settings()
+            .bindings
+            .values()
+            .any(|b| b.topic == msg.topic)
+        {
+            return Ok(Command::Bound {
+                topic: msg.topic.to_owned(),
+                payload: msg.payload.to_vec(),
+            });
         }
         let topic = msg
             .topic
@@ -498,6 +522,46 @@ mod tests {
                 .status,
             404
         );
+    }
+
+    #[test]
+    fn bound_topics_fill_values() {
+        let mut a = app();
+        let patch = r#"{"mqtt_host":"broker","bindings":{
+            "power":{"topic":"zigbee2mqtt/plug","field":"power"},
+            "plug":{"topic":"zigbee2mqtt/plug","field":"state"},
+            "outside":{"topic":"ha/sensor/outside/state"}}}"#;
+        send(&mut a, 0, "home/herald/cmd/settings", patch).unwrap();
+        let config = Config::from_settings(a.settings()).unwrap();
+        let subs = config.subscriptions();
+        assert!(subs.contains(&"zigbee2mqtt/plug".to_owned()));
+        assert_eq!(
+            subs.len(),
+            7,
+            "the usual five and two bound topics, once each"
+        );
+
+        send(
+            &mut a,
+            0,
+            "zigbee2mqtt/plug",
+            r#"{"power":41.5,"state":"ON"}"#,
+        )
+        .unwrap();
+        send(&mut a, 0, "ha/sensor/outside/state", "6.5").unwrap();
+        let value = |a: &App, k: &str| a.values().get(k).map(|r| r.value.clone());
+        assert_eq!(value(&a, "power"), Some(serde_json::json!(41.5)));
+        assert_eq!(value(&a, "plug"), Some(serde_json::json!("ON")));
+        assert_eq!(value(&a, "outside"), Some(serde_json::json!(6.5)));
+        let err = send(&mut a, 0, "zigbee2mqtt/plug", r#"{"other":1}"#).unwrap_err();
+        assert!(err.message.contains("no field"), "{}", err.message);
+        send(&mut a, 0, "ha/sensor/outside/state", "").unwrap();
+        assert_eq!(value(&a, "outside"), None, "empty removes");
+
+        let bad = r#"{"bindings":{"x":{"topic":"a/#"}}}"#;
+        send(&mut a, 0, "home/herald/cmd/settings", bad).unwrap_err();
+        let bad = r#"{"bindings":{"sys.ip":{"topic":"a/b"}}}"#;
+        send(&mut a, 0, "home/herald/cmd/settings", bad).unwrap_err();
     }
 
     #[test]

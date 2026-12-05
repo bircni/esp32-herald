@@ -71,6 +71,11 @@ pub enum Command {
         save: bool,
     },
     GetValues,
+    /// A message on a topic that values are bound to.
+    Bound {
+        topic: String,
+        payload: Vec<u8>,
+    },
     /// Sets a value; `None` removes it.
     SetValue {
         key: String,
@@ -250,6 +255,11 @@ pub fn execute(app: &mut App, env: &Env, command: Command) -> Result<Reply, Reje
         Command::GetItems => return Ok(Reply::Json(items_json(app, env))),
         Command::GetScreens => return Ok(Reply::Json(screens_json(app))),
         Command::GetValues => return Ok(Reply::Json(values_json(app))),
+        Command::Bound { topic, payload } => {
+            app.apply_bound(&topic, &payload)
+                .map_err(|e| reject(400, e))?;
+            ok()
+        }
         Command::SetValue { key, reading } => {
             app.set_value(&key, reading).map_err(|e| reject(400, e))?;
             ok()

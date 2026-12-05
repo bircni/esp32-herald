@@ -23,6 +23,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Shown for a placeholder without a value. ASCII: the display fonts
@@ -35,6 +36,67 @@ pub const KEY_MAX: usize = 24;
 const TEXT_MAX: usize = 120;
 /// Longest list value (a chart's points).
 const LIST_MAX: usize = crate::screen::MAX_VALUES;
+
+/// Where a value comes from besides its own topic: any MQTT topic, and
+/// optionally one field of the JSON published there, e.g. `power` or
+/// `state.temperature` (`.` steps into objects and lists).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Binding {
+    pub topic: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub field: String,
+}
+
+/// Bindings kept at once.
+pub const MAX_BINDINGS: usize = 32;
+
+impl Binding {
+    /// # Errors
+    /// When the topic has wildcards or is too long, or the field too long.
+    pub fn validate(&self) -> Result<(), String> {
+        let t = &self.topic;
+        if t.is_empty() || t.len() > 128 || t.contains(['+', '#']) {
+            return Err(format!(
+                "binding topic {t:?} must be 1..=128 characters without + or #"
+            ));
+        }
+        if self.field.len() > 64 {
+            return Err("binding field must be at most 64 characters".to_owned());
+        }
+        Ok(())
+    }
+
+    /// The reading in `payload` for this binding.
+    ///
+    /// # Errors
+    /// When the payload is no reading, or has no such field.
+    pub fn reading(&self, payload: &[u8]) -> Result<Reading, String> {
+        if self.field.is_empty() {
+            return parse_reading(payload);
+        }
+        let json: Value = serde_json::from_slice(payload).map_err(|_| {
+            format!(
+                "{} is not JSON, so it has no field {:?}",
+                self.topic, self.field
+            )
+        })?;
+        let mut at = &json;
+        for step in self.field.split('.') {
+            at = match at {
+                Value::Object(fields) => fields.get(step),
+                Value::Array(items) => step.parse::<usize>().ok().and_then(|i| items.get(i)),
+                Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => None,
+            }
+            .ok_or_else(|| format!("{} has no field {:?}", self.topic, self.field))?;
+        }
+        check(at)?;
+        Ok(Reading {
+            value: at.clone(),
+            unit: String::new(),
+        })
+    }
+}
 
 /// One reading.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -415,5 +477,33 @@ mod tests {
         assert_eq!(unit_of(&json!("{t}"), &v).as_deref(), Some("°C"));
         assert_eq!(unit_of(&json!("{t} now"), &v), None);
         assert_eq!(unit_of(&json!("{x}"), &v), None);
+    }
+
+    #[test]
+    fn bindings_pick_fields() {
+        let b = |field: &str| Binding {
+            topic: "zigbee2mqtt/plug".into(),
+            field: field.into(),
+        };
+        let payload = br#"{"power": 41.5, "state": {"on": "ON"}, "list": [1, 2]}"#;
+        assert_eq!(
+            b("power").reading(payload).map(|r| r.value),
+            Ok(json!(41.5))
+        );
+        assert_eq!(
+            b("state.on").reading(payload).map(|r| r.value),
+            Ok(json!("ON"))
+        );
+        assert_eq!(b("list.1").reading(payload).map(|r| r.value), Ok(json!(2)));
+        assert_eq!(b("").reading(b"21.5").map(|r| r.value), Ok(json!(21.5)));
+        b("nope").reading(payload).unwrap_err();
+        b("power").reading(b"not json").unwrap_err();
+        b("state").reading(payload).unwrap_err();
+        let wild = Binding {
+            topic: "a/+/b".into(),
+            field: String::new(),
+        };
+        wild.validate().unwrap_err();
+        b("").validate().unwrap();
     }
 }

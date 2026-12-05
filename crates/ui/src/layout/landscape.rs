@@ -22,7 +22,10 @@ fn nav_position(app: &App) -> (usize, usize) {
         .into_iter()
         .filter(|v| *v != ViewId::Info)
         .collect();
-    let i = order.iter().position(|v| *v == app.view).unwrap_or(order.len());
+    let i = order
+        .iter()
+        .position(|v| *v == app.view)
+        .unwrap_or(order.len());
     (i, order.len())
 }
 

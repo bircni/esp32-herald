@@ -194,7 +194,7 @@ the reTerminal and in the simulator. Commit per step.
    of publish, takeover and rejection rules for MQTT screens.
 2b. **Info page and battery.** System values, the info page, battery on
    the reTerminal. (done)
-3. **Bindings.** Saved on the device; subscribe to bound topics; JSON
+3. **Bindings.** (done) Saved on the device; subscribe to bound topics; JSON
    field extraction.
 4. **Grid and data widgets.** Grid with spans, frameless widgets,
    `date`, `hours`, `days`, `feed`, `month`, `sun`; 12 widgets; icon and

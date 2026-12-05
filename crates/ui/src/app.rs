@@ -401,6 +401,34 @@ impl App {
         Ok(())
     }
 
+    /// Fills the values bound to `topic` from a message published there;
+    /// an empty message removes them.
+    ///
+    /// # Errors
+    /// The first binding whose field the message does not have.
+    pub fn apply_bound(&mut self, topic: &str, payload: &[u8]) -> Result<(), String> {
+        let bound: Vec<_> = self
+            .settings
+            .bindings
+            .iter()
+            .filter(|(_, b)| b.topic == topic)
+            .map(|(k, b)| (k.clone(), b.clone()))
+            .collect();
+        let blank = payload.iter().all(u8::is_ascii_whitespace);
+        let mut first_error = None;
+        for (key, binding) in bound {
+            let reading = if blank {
+                Ok(None)
+            } else {
+                binding.reading(payload).map(Some)
+            };
+            if let Err(e) = reading.and_then(|r| self.store_value(&key, r)) {
+                first_error.get_or_insert_with(|| format!("{key}: {e}"));
+            }
+        }
+        first_error.map_or(Ok(()), Err)
+    }
+
     /// Sets a value and fills what uses it again; returns whether
     /// anything drawn changed.
     fn store_value(&mut self, key: &str, reading: Option<Reading>) -> Result<bool, String> {

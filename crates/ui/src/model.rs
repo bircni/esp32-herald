@@ -189,6 +189,8 @@ pub struct Settings {
     pub mqtt_password: String,
     /// Topic prefix, e.g. `herald` for `herald/data/item/<id>`.
     pub mqtt_prefix: String,
+    /// Values fed from other MQTT topics, by key.
+    pub bindings: std::collections::BTreeMap<String, crate::values::Binding>,
 }
 
 impl Settings {
@@ -238,6 +240,7 @@ impl Default for Settings {
             mqtt_user: String::new(),
             mqtt_password: String::new(),
             mqtt_prefix: "herald".into(),
+            bindings: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -324,6 +327,15 @@ impl Settings {
                 .all(|c| c.is_ascii_alphanumeric() || "-_/".contains(c));
         if !prefix_ok {
             return Err("mqtt_prefix must be 1..=32 of a-z, A-Z, 0-9, '-', '_', '/'".into());
+        }
+        if self.bindings.len() > crate::values::MAX_BINDINGS {
+            return Err(format!("at most {} bindings", crate::values::MAX_BINDINGS));
+        }
+        for (key, binding) in &self.bindings {
+            if !crate::values::valid_key(key) || key.starts_with(crate::info::PREFIX) {
+                return Err(format!("binding key {key:?} is not a value key"));
+            }
+            binding.validate()?;
         }
         Ok(())
     }
