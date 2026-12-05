@@ -27,6 +27,8 @@ pub const NAME: &str = "Seeed reTerminal E1001";
 
 /// After switching the battery divider on, before reading.
 pub const BATTERY_SETTLE_MS: u32 = 10;
+/// Samples averaged into one battery reading.
+pub const BATTERY_SAMPLES: usize = 16;
 
 /// The UC8179 takes up to 20 MHz for writes; Seeed's example uses 2.
 pub const EPD_SPI_HZ: u32 = 10_000_000;

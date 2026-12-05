@@ -21,8 +21,9 @@ use crate::{
 };
 
 const STATS_INTERVAL_MS: u64 = 60_000;
-/// A battery's charge changes slowly.
-const BATTERY_INTERVAL_MS: u64 = 60_000;
+/// Often enough for the filter to average out the noise of single
+/// readings; each takes a few milliseconds.
+const BATTERY_INTERVAL_MS: u64 = 10_000;
 
 /// One board: its display, input and outputs. The loop calls `input`,
 /// carries out what the app asked for, then `present` and `outputs`.
@@ -53,7 +54,7 @@ pub trait Board {
     }
 
     /// The battery's voltage in millivolts, on boards that can measure
-    /// it. Called about once a minute.
+    /// it. Called every 10 s; the loop smooths the readings.
     fn battery_mv(&mut self) -> Option<u16> {
         None
     }
@@ -146,12 +147,13 @@ where
     let mut stats = Stats::default();
     let mut next_stats_ms = STATS_INTERVAL_MS;
     let mut next_battery_ms = 0;
+    let mut battery = ui::model::BatteryFilter::default();
     loop {
         let started = Instant::now();
         let now_ms = shared.env().now_ms;
         if now_ms >= next_battery_ms {
             next_battery_ms = now_ms + BATTERY_INTERVAL_MS;
-            shared.set_battery(board.battery_mv().map(ui::model::Battery::from_millivolts));
+            shared.set_battery(board.battery_mv().map(|mv| battery.push(mv)));
         }
         let env = shared.env();
         let mut out = {

@@ -648,6 +648,44 @@ pub struct Env {
     pub battery: Option<Battery>,
 }
 
+/// Turns raw battery readings into a steady charge.
+///
+/// One reading varies by tens of millivolts (ADC noise, load from `WiFi`
+/// and the display), which near full is several percent; readings are
+/// averaged over about a minute and the percentage only moves when the
+/// average has really moved.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BatteryFilter {
+    average_mv: Option<f32>,
+    shown: Option<u8>,
+}
+
+impl BatteryFilter {
+    /// Weight of a new reading; with one every 10 s, about a minute.
+    const WEIGHT: f32 = 0.15;
+
+    /// Takes one reading and returns the charge to show.
+    pub fn push(&mut self, millivolts: u16) -> Battery {
+        let mv = f32::from(millivolts);
+        let average = self
+            .average_mv
+            .map_or(mv, |avg| avg + (mv - avg) * Self::WEIGHT);
+        self.average_mv = Some(average);
+        let now = Battery::from_millivolts(average.round() as u16);
+        // Half a percent beyond the shown value before it moves.
+        let precise = Battery::percent_at(average);
+        let shown = match self.shown {
+            Some(shown) if (precise - f32::from(shown)).abs() < 1.5 => shown,
+            _ => now.percent,
+        };
+        self.shown = Some(shown);
+        Battery {
+            millivolts: average.round() as u16,
+            percent: shown,
+        }
+    }
+}
+
 /// A battery's charge, read by the board.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Battery {
@@ -671,6 +709,21 @@ impl Battery {
         (3680, 10),
         (3300, 0),
     ];
+
+    /// The charge at `millivolts`, unrounded.
+    fn percent_at(millivolts: f32) -> f32 {
+        Self::CURVE
+            .windows(2)
+            .find(|pair| millivolts >= f32::from(pair[1].0))
+            .map_or(0.0, |pair| {
+                let ((hi_mv, hi_pct), (lo_mv, lo_pct)) = (pair[0], pair[1]);
+                if millivolts >= f32::from(hi_mv) {
+                    return f32::from(hi_pct);
+                }
+                let frac = (millivolts - f32::from(lo_mv)) / f32::from(hi_mv - lo_mv);
+                f32::from(lo_pct) + frac * f32::from(hi_pct - lo_pct)
+            })
+    }
 
     /// The charge of a single lithium cell at `millivolts`.
     #[must_use]
@@ -729,6 +782,22 @@ pub enum Effect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn noisy_battery_readings_give_a_steady_charge() {
+        let mut f = BatteryFilter::default();
+        assert_eq!(f.push(4140).percent, 94);
+        // Readings jumping by 40 mV, as measured on the reTerminal.
+        for mv in [4178, 4140, 4178, 4140, 4178, 4140, 4160, 4150] {
+            let p = f.push(mv).percent;
+            assert!((94..=96).contains(&p), "{mv}: {p}");
+        }
+        // A real drop comes through.
+        for _ in 0..40 {
+            f.push(4000);
+        }
+        assert_eq!(f.push(4000).percent, 80);
+    }
 
     #[test]
     fn battery_charge_follows_the_cell_voltage() {

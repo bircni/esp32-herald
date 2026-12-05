@@ -70,9 +70,14 @@ fn main() -> Result<()> {
     let battery = move || {
         divider.set_high().ok()?;
         FreeRtos::delay_ms(board::BATTERY_SETTLE_MS);
-        let mv = adc.read().ok();
+        // The average of several samples: one varies by tens of mV.
+        let samples: Vec<u32> = (0..board::BATTERY_SAMPLES)
+            .filter_map(|_| adc.read().ok().map(u32::from))
+            .collect();
         let _ = divider.set_low();
-        mv.map(|mv| mv * 2)
+        let mean =
+            samples.iter().sum::<u32>() / u32::try_from(samples.len()).ok().filter(|n| *n > 0)?;
+        u16::try_from(mean * 2).ok()
     };
     herald_epaper::keep_pins_in_sleep(&PINS)?;
 
