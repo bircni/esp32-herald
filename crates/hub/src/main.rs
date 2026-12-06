@@ -21,7 +21,10 @@ mod store;
 
 use std::{path::PathBuf, process::ExitCode, sync::Arc};
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The version this build reports: `0.2.0` for a release, otherwise a
+/// pre-release naming the commit (`0.2.0-dev+g1a2b3c4`). See the `version`
+/// crate.
+pub const VERSION: &str = env!("HERALD_BUILD_VERSION");
 
 const USAGE: &str = "usage: herald-hub [--listen ADDR:PORT] [--data DIR] [--no-mdns]";
 

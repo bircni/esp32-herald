@@ -1,0 +1,12 @@
+[package]
+name = "version"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Works out the version a Herald build reports, for build scripts"
+
+[lints]
+workspace = true

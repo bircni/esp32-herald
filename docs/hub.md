@@ -65,7 +65,8 @@ docker run -d --init --network host -v herald-hub:/data --name herald-hub ghcr.i
 ```
 
 `ghcr.io/bircni/herald-hub:nightly` follows `main`: it is rebuilt on every
-push there once the tests pass, and is not a release.
+push there once the tests pass, and is not a release. It reports its
+version as `0.2.0-dev+g<commit>`, at the foot of the web app.
 
 Or build it from the repository:
 
@@ -73,6 +74,9 @@ Or build it from the repository:
 docker build -t herald-hub .
 docker run -d --init --network host -v herald-hub:/data --name herald-hub herald-hub
 ```
+
+An image built this way reports its version as `0.2.0-dev`: the build has
+no git to ask which commit it is. `--build-arg HERALD_VERSION=…` sets it.
 
 `--init` lets the hub stop at once on `docker stop`. The image runs as the
 user `nonroot` (UID 65532); a named volume takes care of the permissions,

@@ -395,6 +395,7 @@ dependencies = [
  "serde_json",
  "tiny_http",
  "ureq",
+ "version",
 ]
 
 [[package]]
@@ -1114,6 +1115,7 @@ dependencies = [
  "serde",
  "serde_json",
  "u8g2-fonts",
+ "version",
 ]
 
 [[package]]
@@ -1162,6 +1164,10 @@ name = "utf8-zero"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8c0a043c9540bae7c578c88f91dda8bd82e59ae27c21baca69c8b191aaf5a6e"
+
+[[package]]
+name = "version"
+version = "0.2.0"
 
 [[package]]
 name = "version-compare"
