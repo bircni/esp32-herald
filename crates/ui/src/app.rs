@@ -331,25 +331,13 @@ impl App {
     }
 
     /// Saves a custom screen on the device, from its template (the JSON as
-    /// sent, placeholders and all). A screen of that name pushed over MQTT
-    /// is taken over: its retained message is cleared. Returns how many
-    /// bytes the saved screens take now.
+    /// sent, placeholders and all). Returns how many bytes the saved
+    /// screens take now.
     ///
     /// # Errors
-    /// When the screen is invalid, has a lifetime, all slots are taken or
-    /// the saved screens would not fit.
-    pub fn save_screen(
-        &mut self,
-        name: &str,
-        template: Value,
-        now_ms: u64,
-    ) -> Result<usize, String> {
-        if template.get("lifetime").is_some() {
-            return Err(
-                "lifetime is for screens pushed over MQTT; a saved screen stays until deleted"
-                    .to_owned(),
-            );
-        }
+    /// When the screen is invalid, all slots are taken or the saved screens
+    /// would not fit.
+    pub fn save_screen(&mut self, name: &str, template: Value) -> Result<usize, String> {
         let mut saved = self.saved_map();
         saved.insert(name.to_owned(), template.clone());
         let bytes = Value::Object(saved).to_string().len();
@@ -361,38 +349,13 @@ impl App {
             ));
         }
         if defaults::EDITABLE.contains(&name) {
-            let mut entry = Entry::new(name, template, &self.values)?;
-            entry.saved = true;
+            let entry = Entry::new(name, template, &self.values)?;
             self.overrides.insert(name.to_owned(), entry);
-            self.push_effect(Effect::SaveScreens);
-            return Ok(bytes);
+        } else {
+            self.screens.put(name, template, &self.values)?;
         }
-        let pushed = self.screens.named(name).is_some_and(|e| !e.saved);
-        self.screens
-            .put(name, template, &self.values, now_ms, true)?;
         self.push_effect(Effect::SaveScreens);
-        if pushed {
-            self.push_effect(Effect::ClearPushedScreen {
-                name: name.to_owned(),
-            });
-        }
         Ok(bytes)
-    }
-
-    /// Adds or replaces a screen pushed over MQTT, kept in RAM.
-    ///
-    /// # Errors
-    /// When the screen is invalid, all slots are taken, or a screen of
-    /// that name is saved on the device.
-    pub fn push_screen(&mut self, name: &str, template: Value, now_ms: u64) -> Result<(), String> {
-        if self.screens.named(name).is_some_and(|e| e.saved) {
-            return Err(format!(
-                "{name:?} is saved on the device; send its values instead"
-            ));
-        }
-        self.screens
-            .put(name, template, &self.values, now_ms, false)
-            .map(|_| ())
     }
 
     /// Puts back the screens saved on the device, at start-up. Ones that
@@ -406,14 +369,11 @@ impl App {
             .into_iter()
             .filter_map(|(name, template)| {
                 let restored = if defaults::EDITABLE.contains(&name.as_str()) {
-                    Entry::new(&name, template, &self.values).map(|mut entry| {
-                        entry.saved = true;
+                    Entry::new(&name, template, &self.values).map(|entry| {
                         self.overrides.insert(name.clone(), entry);
                     })
                 } else {
-                    self.screens
-                        .put(&name, template, &self.values, 0, true)
-                        .map(|_| ())
+                    self.screens.put(&name, template, &self.values).map(|_| ())
                 };
                 restored
                     .err()
@@ -466,7 +426,7 @@ impl App {
 
     /// The saved screens and edited built-in pages, by name.
     fn saved_map(&self) -> serde_json::Map<String, Value> {
-        let mut saved = self.screens.saved();
+        let mut saved = self.screens.templates();
         for (name, entry) in &self.overrides {
             saved.insert(name.clone(), entry.template.clone());
         }
@@ -586,15 +546,15 @@ impl App {
         }
     }
 
-    /// Removes a screen; a saved one is also removed from the device.
+    /// Removes a screen from the device. Removing an edited built-in page
+    /// brings back the page as made.
     pub fn remove_screen(&mut self, name: &str) -> bool {
         if self.overrides.remove(name).is_some() {
             self.push_effect(Effect::SaveScreens);
             return true;
         }
-        let saved = self.screens.named(name).is_some_and(|e| e.saved);
         let removed = self.screens.remove(name);
-        if saved {
+        if removed {
             self.push_effect(Effect::SaveScreens);
         }
         self.leave_missing_screen();
@@ -787,7 +747,6 @@ impl App {
             self.view = self.home_view();
         }
         self.feed.expire(now);
-        self.screens.expire(now);
         self.leave_missing_screen();
         if now.saturating_sub(self.weather_ms) >= weather::STALE_MS {
             self.weather = None;

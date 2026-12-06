@@ -22,9 +22,6 @@ pub struct Shared {
     battery: Mutex<Option<ui::model::Battery>>,
     /// The running firmware slot, e.g. `ota_0`.
     firmware_slot: Option<String>,
-    /// Pushed screens whose retained MQTT message to clear. Drained by
-    /// the MQTT link.
-    outbox: Mutex<Vec<String>>,
     storage: Mutex<Storage>,
     beeps: Mutex<Vec<Beep>>,
     /// Monotonic time at which to restart, if one is pending.
@@ -49,7 +46,6 @@ impl Shared {
             rssi: Mutex::new(None),
             battery: Mutex::new(None),
             firmware_slot,
-            outbox: Mutex::new(Vec::new()),
             storage: Mutex::new(storage),
             beeps: Mutex::new(Vec::new()),
             restart_at_ms: Mutex::new(None),
@@ -86,12 +82,6 @@ impl Shared {
 
     pub fn set_rssi(&self, rssi: Option<i8>) {
         *lock(&self.rssi) = rssi;
-    }
-
-    /// Screens whose retained message waits to be cleared, and forgets
-    /// them.
-    pub fn take_outbox(&self) -> Vec<String> {
-        std::mem::take(&mut *lock(&self.outbox))
     }
 
     /// `None` while MQTT is off, else whether the broker is connected.
@@ -145,7 +135,6 @@ impl Shared {
                 Effect::SaveScreens => {
                     lock(&self.storage).save_screens(&app.saved_screens_json());
                 }
-                Effect::ClearPushedScreen { name } => lock(&self.outbox).push(name),
                 Effect::Restart => {
                     log::info!("restart requested");
                     self.schedule_restart();

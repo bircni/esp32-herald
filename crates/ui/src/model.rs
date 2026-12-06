@@ -190,8 +190,11 @@ pub struct Settings {
     pub mqtt_port: u16,
     pub mqtt_user: String,
     pub mqtt_password: String,
-    /// Topic prefix, e.g. `herald` for `herald/data/item/<id>`.
+    /// This display's own topics: `<prefix>/cmd/...` and `<prefix>/state/...`.
     pub mqtt_prefix: String,
+    /// Where items, values and the weather come from, e.g. a prefix that
+    /// several displays share. Empty means `<mqtt_prefix>/data`.
+    pub mqtt_data_prefix: String,
     /// Values fed from other MQTT topics, by key.
     pub bindings: std::collections::BTreeMap<String, crate::values::Binding>,
 }
@@ -244,6 +247,7 @@ impl Default for Settings {
             mqtt_user: String::new(),
             mqtt_password: String::new(),
             mqtt_prefix: "herald".into(),
+            mqtt_data_prefix: String::new(),
             bindings: std::collections::BTreeMap::new(),
         }
     }
@@ -321,16 +325,13 @@ impl Settings {
                 return Err(format!("{name} must be at most 64 characters"));
             }
         }
-        let p = &self.mqtt_prefix;
-        let prefix_ok = !p.is_empty()
-            && p.len() <= 32
-            && !p.starts_with('/')
-            && !p.ends_with('/')
-            && !p.contains("//")
-            && p.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-_/".contains(c));
-        if !prefix_ok {
+        if !valid_prefix(&self.mqtt_prefix) {
             return Err("mqtt_prefix must be 1..=32 of a-z, A-Z, 0-9, '-', '_', '/'".into());
+        }
+        if !self.mqtt_data_prefix.is_empty() && !valid_prefix(&self.mqtt_data_prefix) {
+            return Err(
+                "mqtt_data_prefix must be empty or 1..=32 of a-z, A-Z, 0-9, '-', '_', '/'".into(),
+            );
         }
         if let Some(name) = self
             .hidden
@@ -368,6 +369,29 @@ impl Settings {
             && self.night_from != self.night_until
             && in_window(&self.night_from, &self.night_until, t) == Some(true)
     }
+
+    /// Where items, values and the weather come from: the data prefix, or
+    /// `<mqtt_prefix>/data` without one.
+    #[must_use]
+    pub fn data_prefix(&self) -> String {
+        if self.mqtt_data_prefix.is_empty() {
+            format!("{}/data", self.mqtt_prefix)
+        } else {
+            self.mqtt_data_prefix.clone()
+        }
+    }
+}
+
+/// A topic prefix: 1..=32 characters of letters, digits, `-`, `_` and
+/// `/`, which neither starts nor ends with `/` nor has an empty level.
+fn valid_prefix(p: &str) -> bool {
+    !p.is_empty()
+        && p.len() <= 32
+        && !p.starts_with('/')
+        && !p.ends_with('/')
+        && !p.contains("//")
+        && p.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_/".contains(c))
 }
 
 /// Whether `t` lies in the window `from..until` (`HH:MM`, wrapping past
@@ -771,11 +795,6 @@ pub enum Effect {
     SaveScreens,
     /// Store [`crate::App::icons`] (as JSON) on the device.
     SaveIcons,
-    /// Clear the retained `<prefix>/data/screen/<name>`: the screen is now
-    /// saved on the device, or was deleted in the web app.
-    ClearPushedScreen {
-        name: String,
-    },
     Restart,
 }
 
@@ -1034,6 +1053,13 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(ok.validate(), Ok(()));
+        assert_eq!(ok.data_prefix(), "home/office/herald/data");
+        let shared = Settings {
+            mqtt_data_prefix: "home/shared".into(),
+            ..ok.clone()
+        };
+        assert_eq!(shared.validate(), Ok(()));
+        assert_eq!(shared.data_prefix(), "home/shared");
         for broken in [
             Settings {
                 mqtt_host: "evil host".into(),
@@ -1069,6 +1095,10 @@ mod tests {
             },
             Settings {
                 mqtt_prefix: "a//b".into(),
+                ..ok.clone()
+            },
+            Settings {
+                mqtt_data_prefix: "shared/#".into(),
                 ..ok
             },
         ] {

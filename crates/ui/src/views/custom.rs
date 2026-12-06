@@ -923,7 +923,6 @@ mod tests {
     fn screen_of(n: usize, grid: Option<crate::screen::Grid>, spans: &[(u8, u8)]) -> Screen {
         Screen {
             title: String::new(),
-            lifetime: None,
             grid,
             widgets: vec![Widget::Clock; n],
             places: spans

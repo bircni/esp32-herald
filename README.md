@@ -89,13 +89,14 @@ the web app, with the release's `-update.bin`.
 
 ## Sending things
 
-Set your MQTT broker in the web app, then publish under the topic prefix
-(`herald` by default):
+Set your MQTT broker in the web app, then publish data under the data
+prefix and commands under the device prefix (by default `herald/data` and
+`herald`):
 
 | Topic | Payload |
 |---|---|
 | `herald/data/item/<id>` | `Front door open`, or JSON with `text`, `color`, `icon`, `since`, `ttl`, …; empty removes it |
-| `herald/data/screen/<name>` | a custom screen: title and widgets |
+| `herald/data/value/<key>` | a value that custom screens show where they say `{key}` |
 | `herald/data/weather` | current weather and forecast, e.g. from a Home Assistant weather entity |
 | `herald/cmd/screen` | `home`, `forecast`, `calendar` or a screen name |
 
@@ -104,9 +105,11 @@ mosquitto_pub -h broker.lan -r -t herald/data/item/window.kitchen \
   -m '{"text":"Kitchen window open","color":"red","icon":"window"}'
 ```
 
-Each display needs its own prefix. It reports its status, state, settings
-and current screen under `herald/state/`. The web app's Connections page lists every topic
-with your prefix filled in.
+Each display needs its own device prefix. It reports its status, state,
+settings and current screen under `herald/state/`. Displays that should show
+the same items and weather can share one data prefix. Custom screens are each
+display's own setup, made in its web app. The web app's Connections page
+lists every topic with your prefixes filled in.
 
 ## Documentation
 

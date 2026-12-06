@@ -290,14 +290,16 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     </div>
     <p class="muted small">The host name goes to your router over DHCP, so local DNS can resolve it; mDNS also answers <code id="c-mdns"></code>.</p>
     <h2>MQTT</h2>
-    <p class="muted">Items, weather, screens and settings arrive over MQTT. Leave the broker empty to switch it off.</p>
+    <p class="muted">Items, values, the weather and commands arrive over MQTT. Leave the broker empty to switch it off.</p>
     <div class="form">
       <div class="field"><label for="c-mhost">Broker</label><input type="text" id="c-mhost" data-key="mqtt_host" maxlength="64" spellcheck="false" placeholder="192.168.1.10"></div>
       <div class="field"><label for="c-mport">Port</label><input type="number" id="c-mport" data-key="mqtt_port" data-type="int" min="1" max="65535"></div>
       <div class="field"><label for="c-muser">User</label><input type="text" id="c-muser" data-key="mqtt_user" maxlength="64" autocomplete="off"></div>
       <div class="field"><label for="c-mpass">Password</label><input type="password" id="c-mpass" data-key="mqtt_password" maxlength="64" autocomplete="off"></div>
-      <div class="field"><label for="c-mprefix">Topic prefix</label><input type="text" id="c-mprefix" data-key="mqtt_prefix" maxlength="32" spellcheck="false"></div>
+      <div class="field"><label for="c-mprefix">Device prefix</label><input type="text" id="c-mprefix" data-key="mqtt_prefix" maxlength="32" spellcheck="false"></div>
+      <div class="field"><label for="c-mdata">Data prefix</label><input type="text" id="c-mdata" data-key="mqtt_data_prefix" maxlength="32" spellcheck="false"></div>
     </div>
+    <p class="muted small">The device prefix belongs to this display: its commands and reports. Items, values and the weather come from the data prefix; give several displays the same one and they show the same data. Empty means <code id="c-mdata-default"></code>.</p>
     <h2>WiFi</h2>
     <p class="muted">Saving restarts the device on the new network. Only 2.4 GHz networks work.</p>
     <div class="form">
@@ -649,7 +651,7 @@ function renderOverview(){
 }
 function renderFeed(){
   const it=S.items||[];$("f-count").textContent=it.length?it.length+(it.length===1?" item":" items"):"";
-  $("f-topic").textContent=(S.mqtt_prefix||"herald")+"/data/item/<id>";
+  $("f-topic").textContent=dataPrefix()+"/item/<id>";
   $("f-list").innerHTML=it.length?it.map(i=>{const c=col(i.color)||COLORS.grey;return`<li>${i.icon&&IC[i.icon]?`<span class="ic">${svg(IC[i.icon],18,c)}</span>`:`<span class="sw" style="background:${c}"></span>`}<div class="grow"><div class="t">${esc(i.text)}</div><div class="sub">${esc(i.id)}, ${i.detail?esc(i.detail)+", ":""}${i.age_s<60?"just now":ageStr(i.age_s)+" ago"}${i.remaining_s!=null?", disappears in "+ageStr(i.remaining_s).replace("now","under a minute"):""}</div></div><button class="icon" data-del="${esc(i.id)}" aria-label="Remove ${esc(i.text)}">&times;</button></li>`}).join(""):'<li class="empty">Nothing in the feed. Items appear here when another system sends them.</li>';
 }
 let logT=0;
@@ -661,16 +663,17 @@ function renderSystem(){
 async function loadLog(){try{const r=await fetch("/api/log",{headers:hdr()}),t=await r.text(),el=$("log"),atEnd=el.scrollTop+el.clientHeight>=el.scrollHeight-8;el.textContent=r.ok?(t||"No log lines yet."):"The log is not available (HTTP "+r.status+").";if(atEnd)el.scrollTop=el.scrollHeight}catch(e){}}
 
 // Topic reference
+const dataPrefix=()=>S.data_prefix||(S.mqtt_prefix||"herald")+"/data";
 let refKey="";
 function renderRef(){
-  const p=S.mqtt_prefix||"herald",h=(settings&&settings.mqtt_host)||"BROKER";if(refKey===p+h)return;refKey=p+h;
-  const P=esc(p),H=esc(h),row=(t,pl,e)=>`<tr><td><code>${P}/${t}</code></td><td>${pl}</td><td>${e}</td></tr>`;
-  $("ref").innerHTML=`<p class="muted">With your prefix <code>${P}</code>, which belongs to this display alone; give each display its own. It reads <code>data</code> and <code>cmd</code> and reports under <code>state</code>, so commands never come back as readings. An empty payload clears a retained message and is never an error. Send data, such as an open window, as retained messages so it comes back after a restart; send commands not retained.</p>
+  const p=S.mqtt_prefix||"herald",d=dataPrefix(),h=(settings&&settings.mqtt_host)||"BROKER",k=[p,d,h].join(" ");if(refKey===k)return;refKey=k;
+  const P=esc(p),D=esc(d),H=esc(h),cell=(t,pl,e)=>`<tr><td><code>${t}</code></td><td>${pl}</td><td>${e}</td></tr>`,row=(t,pl,e)=>cell(`${P}/${t}`,pl,e),drow=(t,pl,e)=>cell(`${D}/${t}`,pl,e);
+  $("ref").innerHTML=`<p class="muted">Two prefixes. <code>${P}</code> belongs to this display alone; give each display its own. It takes commands under <code>cmd</code> and reports under <code>state</code>, so commands never come back as readings. Items, values and the weather come from <code>${D}</code>, which several displays may share. An empty payload clears a retained message and is never an error. Send data, such as an open window, as retained messages so it comes back after a restart; send commands not retained.</p>
 <div class="tbl"><table><tr><th>Topic</th><th>Payload</th><th>Effect</th></tr>
 <tr><th colspan="3">Data, usually retained</th></tr>
-${row("data/item/&lt;id&gt;","text, or item JSON","adds or updates the item; empty removes it")}
-${row("data/screen/&lt;name&gt;","screen JSON","adds or updates a screen; empty removes it")}
-${row("data/weather","weather JSON","replaces the weather; empty removes it")}
+${drow("item/&lt;id&gt;","text, or item JSON","adds or updates the item; empty removes it")}
+${drow("value/&lt;key&gt;","number, text, list of numbers, or <code>{\"value\":…,\"unit\":…}</code>","sets a value that screens show; empty removes it")}
+${drow("weather","weather JSON","replaces the weather; empty removes it")}
 <tr><th colspan="3">Commands, not retained</th></tr>
 ${row("cmd/clear","anything","empties the feed")}
 ${row("cmd/screen","<code>home</code>, <code>forecast</code>, <code>calendar</code> or a screen name","switches what the display shows")}
@@ -686,7 +689,7 @@ ${row("state/log","text","warnings and errors")}
 <h3>Item</h3><p class="muted small">Plain text works, or JSON where only <code>text</code> is needed. Colour: <code>red</code>, <code>yellow</code>, <code>blue</code>, <code>green</code>, <code>grey</code>, <code>#RRGGBB</code> or <code>[r,g,b]</code>. <code>since</code> is the Unix time the state began, <code>age</code> how long it has lasted, <code>ttl</code> removes it after that many seconds.</p>
 <pre><code>{"text": "Kitchen window open", "color": "red", "icon": "window",
  "detail": "21°C", "since": 1795334400, "ttl": 900, "wake": true, "beep": false}</code></pre>
-<h3>Screen</h3><p class="muted small">Up to 12 widgets: value, gauge, chart, list, grid, progress, countdown, text, icon, clock, weather, date, hours, days, feed, month, sun; <code>{key}</code> placeholders take values. The Screens page builds this for you.</p>
+<h3>Screen</h3><p class="muted small">Screens are this display's own setup and do not come over MQTT: build them on the Screens page, or save them with <code>PUT /api/screens/&lt;name&gt;</code>. Up to 12 widgets: value, gauge, chart, list, grid, progress, countdown, text, icon, clock, weather, date, hours, days, feed, month, sun; <code>{key}</code> placeholders take values sent to <code>${D}/value/&lt;key&gt;</code>.</p>
 <pre><code>{"title": "Energy", "widgets": [
   {"type": "value", "label": "Solar", "value": 3.2, "unit": "kW", "color": "yellow"},
   {"type": "gauge", "label": "Battery", "value": 64, "unit": "%"},
@@ -697,9 +700,9 @@ ${row("state/log","text","warnings and errors")}
  "hourly": [{"hour": 17, "temp": 3.9, "rain": 40, "condition": "rainy"}],
  "daily": [{"date": "2026-11-22", "min": 1, "max": 6, "condition": "cloudy"}]}</code></pre>
 <h3>From the command line</h3>
-<pre><code>mosquitto_pub -h ${H} -r -t ${P}/data/item/window.kitchen -m "Kitchen window open"
-mosquitto_pub -h ${H} -r -t ${P}/data/item/window.kitchen -n      # closed
-mosquitto_sub -h ${H} -t '${P}/#' -v                         # watch everything</code></pre>
+<pre><code>mosquitto_pub -h ${H} -r -t ${D}/item/window.kitchen -m "Kitchen window open"
+mosquitto_pub -h ${H} -r -t ${D}/item/window.kitchen -n      # closed
+mosquitto_sub -h ${H} -t '${P}/state/#' -v                   # watch what the display reports</code></pre>
 <h3>Home Assistant: a window</h3>
 <pre><code>alias: Herald kitchen window
 triggers:
@@ -708,7 +711,7 @@ triggers:
 actions:
   - action: mqtt.publish
     data:
-      topic: ${P}/data/item/window.kitchen
+      topic: ${D}/item/window.kitchen
       retain: true
       payload: &gt;-
         {% if trigger.to_state.state == 'on' %}
@@ -733,7 +736,7 @@ actions:
     response_variable: daily
   - action: mqtt.publish
     data:
-      topic: ${P}/data/weather
+      topic: ${D}/weather
       retain: true
       payload: &gt;-
         {% set w = 'weather.home' %}
@@ -775,7 +778,7 @@ function writeField(el,v){
   else el.value=v??"";
   const out=document.querySelector(`[data-out="${el.id}"]`);if(out)out.textContent=el.value+"%";
 }
-function fillForms(){if(!settings)return;for(const sec of document.querySelectorAll("[data-form]"))for(const el of fields(sec))writeField(el,settings[el.dataset.key]);$("c-mdns").textContent=(settings.hostname||"herald")+".local";updateDirty()}
+function fillForms(){if(!settings)return;for(const sec of document.querySelectorAll("[data-form]"))for(const el of fields(sec))writeField(el,settings[el.dataset.key]);{const d=(settings.mqtt_prefix||"herald")+"/data";$("c-mdata-default").textContent=d;$("c-mdata").placeholder=d}$("c-mdns").textContent=(settings.hostname||"herald")+".local";updateDirty()}
 function fillViews(){if(settings){const el=$("d-rviews"),cur=readField(el);writeField(el,cur.length?cur:settings.rotate_views);updateDirty()}}
 function diff(sec){const d={};for(const el of fields(sec)){const k=el.dataset.key,v=readField(el);if(k in settings&&JSON.stringify(v)!==JSON.stringify(settings[k]))d[k]=v}return d}
 const curSec=()=>document.querySelector(`[data-page="${page}"]`);
@@ -1019,16 +1022,16 @@ $("s-list").addEventListener("click",async e=>{const b=e.target.closest("button"
   else if(d.hide){const H=(settings&&settings.hidden)||[],next=H.includes(d.hide)?H.filter(x=>x!==d.hide):[...H,d.hide];try{settings=await api("PUT","/api/settings",{hidden:next});fillForms();schedule();etag="";poll()}catch(e){toast(e.message)}}
 });
 function renderScreensList(){
-  $("s-topic").textContent=(S.mqtt_prefix||"herald")+"/data/value/<key>";
+  $("s-topic").textContent=dataPrefix()+"/value/<key>";
   const H=(settings&&settings.hidden)||[],key=JSON.stringify([screens,H]),el=$("s-list");if(el.dataset.k===key)return;el.dataset.k=key;
   const mine=Object.keys(screens).filter(n=>!BUILT.includes(n)).sort(),row=(n,t,sub,b,del)=>`<li><div class="grow"><div class="t">${t}</div><div class="sub">${sub}</div></div>${b?`<button data-hide="${esc(n)}">${H.includes(n)?"Switch on":"Switch off"}</button>`:""}<button data-show="${esc(n)}"${H.includes(n)?" disabled":""}>Show</button><button data-edit="${esc(n)}">Edit</button>${del?`<button class="danger" data-sdel="${esc(n)}">${b?"Reset to default":"Delete"}</button>`:""}</li>`;
   el.innerHTML=BUILT.map(n=>row(n,cap(n)+'<span class="tag">built-in</span>',(H.includes(n)?"Switched off, ":"")+(screens[n]?"Edited":"Default"),1,!!screens[n])).join("")+mine.map(n=>{const s=screens[n]||{},k=(s.widgets||[]).length;return row(n,esc(s.title||n),`${esc(n)}, ${k} ${k===1?"widget":"widgets"}${s.grid?`, ${s.grid.cols}×${s.grid.rows} grid`:""}`,0,1)}).join("");
 }
 let vKey="";
 function renderValues(){
-  const B=(settings&&settings.bindings)||{},P=S.mqtt_prefix||"herald",ks=[...new Set([...Object.keys(VALS),...Object.keys(B)])].sort((a,b)=>a.startsWith("sys.")-b.startsWith("sys.")||a.localeCompare(b)),key=JSON.stringify([VALS,B,P]);
+  const B=(settings&&settings.bindings)||{},P=dataPrefix(),ks=[...new Set([...Object.keys(VALS),...Object.keys(B)])].sort((a,b)=>a.startsWith("sys.")-b.startsWith("sys.")||a.localeCompare(b)),key=JSON.stringify([VALS,B,P]);
   if(vKey===key)return;vKey=key;
-  $("v-list").innerHTML=ks.map(k=>{const sys=k.startsWith("sys."),b=B[k],v=VALS[k],t=`${P}/data/value/${k}`;return`<li><div class="grow"><div class="t"><code>${esc(k)}</code> ${v!=null?esc(vstr(v)):'<span class="muted">no value yet</span>'}</div><div class="sub">${sys?"From the device itself, read only":b?`Bound to ${esc(b.topic)}${b.field?", field "+esc(b.field):""}`:"Published on "+esc(t)}</div></div>${sys?"":b?`<button data-bedit="${esc(k)}">Edit</button><button class="icon danger" data-bdel="${esc(k)}" aria-label="Remove the binding of ${esc(k)}">&times;</button>`:`<button data-copy="${esc(t)}">Copy topic</button><button data-bedit="${esc(k)}">Bind</button>`}</li>`}).join("")||'<li class="empty">No values yet.</li>';
+  $("v-list").innerHTML=ks.map(k=>{const sys=k.startsWith("sys."),b=B[k],v=VALS[k],t=`${P}/value/${k}`;return`<li><div class="grow"><div class="t"><code>${esc(k)}</code> ${v!=null?esc(vstr(v)):'<span class="muted">no value yet</span>'}</div><div class="sub">${sys?"From the device itself, read only":b?`Bound to ${esc(b.topic)}${b.field?", field "+esc(b.field):""}`:"Published on "+esc(t)}</div></div>${sys?"":b?`<button data-bedit="${esc(k)}">Edit</button><button class="icon danger" data-bdel="${esc(k)}" aria-label="Remove the binding of ${esc(k)}">&times;</button>`:`<button data-copy="${esc(t)}">Copy topic</button><button data-bedit="${esc(k)}">Bind</button>`}</li>`}).join("")||'<li class="empty">No values yet.</li>';
 }
 async function saveBind(b){$("b-err").textContent="";try{settings=await api("PUT","/api/settings",{bindings:b});fillForms();vKey="";toast("Saved");loadValues();return true}catch(e){$("b-err").textContent=e.message}}
 $("v-list").addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset,B={...((settings&&settings.bindings)||{})};

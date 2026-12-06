@@ -4,25 +4,33 @@ How other systems talk to Herald: MQTT topics, feed items, values for screens, w
 
 ## MQTT
 
-Set a broker on the web app (host, port, user, password, topic prefix) and
+Set a broker on the web app (host, port, user, password, prefixes) and
 the device connects; changes take effect within a second. HTTP keeps working
 alongside; both go through the same `Transport` trait
 (`crates/ui/src/command.rs`), so a message means the same thing either way.
 
 Topics come in three groups, so whatever goes to the device never shares a
 topic with what comes from it, and a sender does not get its own commands
-back as readings. A prefix belongs to one display: give each display its
-own, e.g. `b19/hall` and `b19/office`.
+back as readings. There are two prefixes:
+
+- The device prefix (`mqtt_prefix`, default `herald`) belongs to one
+  display: its commands and reports. Give each display its own, e.g.
+  `b19/hall` and `b19/office`.
+- The data prefix (`mqtt_data_prefix`) is where items, values and the
+  weather come from. Empty means `<prefix>/data`. Displays that should show
+  the same data share one, e.g. `b19/data` for both.
+
+Custom screens do not come over MQTT: they are each display's own setup,
+saved on it from the web app or over HTTP (`PUT /api/screens/<name>`).
 
 Data, usually sent retained so the broker hands it over again after a restart:
 
 | Topic | Payload | Effect |
 |---|---|---|
-| `<prefix>/data/item/<id>` | item JSON, or plain text | Adds or replaces the item |
-| `<prefix>/data/item/<id>` | empty | Removes the item, if there is one |
-| `<prefix>/data/value/<key>` | a number, text, a list of numbers, or `{"value":…,"unit":…}` | Sets a value that screens show through placeholders; empty removes it. See [Values](#values-and-placeholders) |
-| `<prefix>/data/screen/<name>` | screen JSON | Adds or replaces a pushed screen (kept in RAM); empty removes it. A screen saved on the device cannot be replaced this way |
-| `<prefix>/data/weather` | weather JSON, see [Weather](#weather) | Replaces the weather; empty removes it |
+| `<data>/item/<id>` | item JSON, or plain text | Adds or replaces the item |
+| `<data>/item/<id>` | empty | Removes the item, if there is one |
+| `<data>/value/<key>` | a number, text, a list of numbers, or `{"value":…,"unit":…}` | Sets a value that screens show through placeholders; empty removes it. See [Values](#values-and-placeholders) |
+| `<data>/weather` | weather JSON, see [Weather](#weather) | Replaces the weather; empty removes it |
 
 Commands, sent without retain:
 
@@ -146,7 +154,7 @@ actions:
 ### Weather
 
 The device fetches no weather itself; it shows what arrives on
-`<prefix>/weather` (or `PUT /api/weather`). Only `temp` and `condition` are
+`<data>/weather` (or `PUT /api/weather`). Only `temp` and `condition` are
 required; conditions are Home Assistant's weather states (`sunny`,
 `clear-night`, `partlycloudy`, `rainy`, `lightning-rainy`, …). Fields the
 device does not use are ignored. Weather that is not refreshed for three hours

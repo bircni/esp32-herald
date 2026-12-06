@@ -65,9 +65,6 @@ struct Shared {
     app: Mutex<App>,
     net: Mutex<NetState>,
     mqtt: Mutex<Option<bool>>,
-    /// Screens to publish retained on MQTT: name and payload (`None` clears).
-    /// Pushed screens whose retained message to clear.
-    outbox: Mutex<Vec<String>>,
     start: Instant,
     /// Where settings are stored; `None` keeps everything in memory.
     storage: Option<PathBuf>,
@@ -126,12 +123,6 @@ impl Shared {
                     );
                 }
                 Effect::SaveIcons => self.save(ICONS_FILE, &app.icons().to_json()),
-                Effect::ClearPushedScreen { name } => {
-                    self.outbox
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .push(name);
-                }
                 Effect::Restart => say!("[system] restart requested (ignored in the simulator)"),
             }
         }
@@ -273,7 +264,6 @@ fn main() {
             connected_net()
         }),
         mqtt: Mutex::new(None),
-        outbox: Mutex::new(Vec::new()),
         start: Instant::now(),
         storage,
     });
@@ -750,13 +740,6 @@ fn run_mqtt(shared: Arc<Shared>) {
             }
             if let (Some(c), Some(true)) = (&current, connected) {
                 let qos = rumqttc::QoS::AtLeastOnce;
-                let outbox = std::mem::take(
-                    &mut *shared.outbox.lock().unwrap_or_else(PoisonError::into_inner),
-                );
-                for name in outbox {
-                    let topic = c.config.screen_topic(&name);
-                    let _ = c.client.try_publish(topic, qos, true, "");
-                }
                 for line in ui::logbuf::take_pending() {
                     let _ = c.client.try_publish(c.config.log_topic(), qos, false, line);
                 }

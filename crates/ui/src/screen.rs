@@ -1,9 +1,8 @@
 //! Custom screens: whole views that other machines define, AWTRIX style.
 //!
-//! They are saved on the device (made in the web app, or sent over HTTP),
-//! or pushed as MQTT messages (`<prefix>/data/screen/<name>`), which live
-//! in RAM. Both join navigation and rotation next to the built-in views.
-//! See [`Screen`] for the format.
+//! They are saved on the device, made in the web app or sent over HTTP,
+//! and join navigation and rotation next to the built-in views. See
+//! [`Screen`] for the format.
 //!
 //! A screen is kept as its template, the JSON as sent, whose text may hold
 //! placeholders (see [`crate::values`]); what is drawn is the template
@@ -16,7 +15,7 @@ use serde_json::Value;
 
 use crate::{
     color::Color,
-    de::{number, number_f32, numbers, opt_number, opt_number_f32, text},
+    de::{number, number_f32, numbers, opt_number_f32, text},
     values::{self, MISSING, Values},
     views::icons::IconRef,
 };
@@ -47,7 +46,7 @@ const LABEL_MAX: usize = 24;
 /// automatically (1 full, 2 side by side, 3 in a row, 4 as 2x2, 5-6 as 3x2).
 ///
 /// ```json
-/// {"title": "Energy", "lifetime": 900, "widgets": [
+/// {"title": "Energy", "widgets": [
 ///   {"type": "value", "label": "Solar", "value": 3.2, "unit": "kW", "color": "yellow"},
 ///   {"type": "gauge", "label": "Battery", "value": 64, "unit": "%"},
 ///   {"type": "chart", "label": "Today", "values": [0, 0.4, 1.8, 3.2], "unit": "kW"}]}
@@ -57,13 +56,6 @@ const LABEL_MAX: usize = 24;
 pub struct Screen {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub title: String,
-    /// Seconds without an update after which the screen disappears.
-    #[serde(
-        default,
-        deserialize_with = "opt_number",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub lifetime: Option<u32>,
     /// Columns and rows to place the widgets in; without, they are laid
     /// out by count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -327,9 +319,6 @@ impl Screen {
         if !(1..=MAX_WIDGETS).contains(&self.widgets.len()) {
             return Err(format!("a screen needs 1 to {MAX_WIDGETS} widgets"));
         }
-        if self.lifetime == Some(0) {
-            return Err("lifetime must be at least 1 second".to_owned());
-        }
         for (i, w) in self.widgets.iter().enumerate() {
             w.validate().map_err(|e| format!("widget {}: {e}", i + 1))?;
         }
@@ -463,16 +452,12 @@ pub struct Entry {
     pub keys: BTreeSet<String>,
     /// The template filled with the current values: what is drawn.
     pub screen: Screen,
-    /// Saved on the device; otherwise pushed over MQTT and kept in RAM.
-    pub saved: bool,
-    /// When it disappears, from `lifetime`.
-    pub until_ms: Option<u64>,
     /// Hash of the content, for redraw keys; computed once on arrival.
     pub key: i64,
 }
 
 impl Entry {
-    /// A screen kept in RAM, from its template.
+    /// A screen from its template.
     ///
     /// # Errors
     /// When the template is not a valid screen.
@@ -485,8 +470,6 @@ impl Entry {
             template,
             key: content_key(&screen),
             screen,
-            saved: false,
-            until_ms: None,
         })
     }
 
@@ -525,14 +508,7 @@ impl Screens {
     /// # Errors
     /// When the name is invalid, the screen breaks a limit or all slots are
     /// taken.
-    pub fn put(
-        &mut self,
-        name: &str,
-        template: Value,
-        values: &Values,
-        now_ms: u64,
-        saved: bool,
-    ) -> Result<u8, String> {
+    pub fn put(&mut self, name: &str, template: Value, values: &Values) -> Result<u8, String> {
         if !valid_name(name) {
             return Err(format!(
                 "screen name must be 1..={NAME_MAX} characters of a-z, 0-9, '-', '_'"
@@ -543,9 +519,7 @@ impl Screens {
                 "{name:?} is taken by a built-in view; pick another name"
             ));
         }
-        let mut entry = Entry::new(name, template, values)?;
-        entry.saved = saved;
-        entry.until_ms = entry.screen.lifetime.map(|s| now_ms + u64::from(s) * 1000);
+        let entry = Entry::new(name, template, values)?;
         let slot = match self.slot(name) {
             Some(slot) => slot,
             None => self
@@ -591,33 +565,18 @@ impl Screens {
             .collect()
     }
 
-    /// Drops screens whose lifetime ran out.
-    pub fn expire(&mut self, now_ms: u64) {
-        for cell in &mut self.slots {
-            if cell
-                .as_ref()
-                .and_then(|e| e.until_ms)
-                .is_some_and(|until| now_ms >= until)
-            {
-                *cell = None;
-                self.rev += 1;
-            }
-        }
-    }
-
     /// The screen called `name`.
     #[must_use]
     pub fn named(&self, name: &str) -> Option<&Entry> {
         self.get(self.slot(name)?)
     }
 
-    /// The saved screens' templates by name, as stored on the device.
+    /// The screens' templates by name, as stored on the device.
     #[must_use]
-    pub fn saved(&self) -> serde_json::Map<String, Value> {
+    pub fn templates(&self) -> serde_json::Map<String, Value> {
         self.slots
             .iter()
             .flatten()
-            .filter(|e| e.saved)
             .map(|e| (e.name.clone(), e.template.clone()))
             .collect()
     }
@@ -666,8 +625,6 @@ fn content_key(screen: &Screen) -> i64 {
 struct Head {
     #[serde(default, deserialize_with = "text")]
     title: String,
-    #[serde(default, deserialize_with = "opt_number")]
-    lifetime: Option<u32>,
     #[serde(default)]
     grid: Option<Grid>,
 }
@@ -804,7 +761,6 @@ pub fn resolve(template: &Value, values: &Values) -> Result<Screen, String> {
         .unzip();
     let screen = Screen {
         title: head.title,
-        lifetime: head.lifetime,
         grid: head.grid,
         widgets,
         places,
@@ -881,7 +837,6 @@ pub fn check_template(template: &Value) -> Result<(), String> {
         .unzip();
     let screen = Screen {
         title: String::new(),
-        lifetime: None,
         grid: head.grid,
         widgets,
         places,
@@ -984,7 +939,10 @@ mod tests {
                 r#"{"widgets":[{"type":"icon","icon":"Uni Corn"}]}"#,
                 "not an icon name",
             ),
-            (r#"{"lifetime":0,"widgets":[{"type":"clock"}]}"#, "lifetime"),
+            (
+                r#"{"lifetime":60,"widgets":[{"type":"clock"}]}"#,
+                "unknown field",
+            ),
             (r#"{"widgets":[{"type":"clock"}],"wat":1}"#, "unknown field"),
         ] {
             let err = parse(bad).unwrap_err();
@@ -1110,44 +1068,28 @@ mod tests {
         let clock = || serde_json::json!({"widgets": [{"type": "clock"}]});
         let none = Values::default();
         let mut s = Screens::default();
-        let zed = s.put("zed", clock(), &none, 0, false).unwrap();
-        let alpha = s.put("alpha", clock(), &none, 0, false).unwrap();
+        let zed = s.put("zed", clock(), &none).unwrap();
+        let alpha = s.put("alpha", clock(), &none).unwrap();
         assert_eq!(s.ordered(), [alpha, zed], "ordered by name");
         let rev = s.rev();
-        assert_eq!(
-            s.put("zed", clock(), &none, 0, false).unwrap(),
-            zed,
-            "same slot"
-        );
+        assert_eq!(s.put("zed", clock(), &none).unwrap(), zed, "same slot");
         assert_eq!(s.rev(), rev, "unchanged screen keeps the revision");
-        s.put("Bad Name", clock(), &none, 0, false).unwrap_err();
+        s.put("Bad Name", clock(), &none).unwrap_err();
         for i in 0..MAX_SCREENS - 2 {
-            s.put(&format!("s{i}"), clock(), &none, 0, false).unwrap();
+            s.put(&format!("s{i}"), clock(), &none).unwrap();
         }
         assert!(
-            s.put("one-too-many", clock(), &none, 0, false)
+            s.put("one-too-many", clock(), &none)
                 .unwrap_err()
                 .contains("at most")
         );
         for taken in ["home", "forecast", "calendar", "screens"] {
-            let err = s.put(taken, clock(), &none, 0, false).unwrap_err();
+            let err = s.put(taken, clock(), &none).unwrap_err();
             assert!(err.contains("built-in"), "{taken}: {err}");
         }
         assert!(s.remove("alpha"));
         assert!(!s.remove("alpha"));
         assert_eq!(s.slot("zed"), Some(zed), "others keep their slot");
-    }
-
-    #[test]
-    fn lifetime_removes_stale_screens() {
-        let mut s = Screens::default();
-        let screen = serde_json::json!({"lifetime": 10, "widgets": [{"type": "clock"}]});
-        s.put("temp", screen, &Values::default(), 1_000, false)
-            .unwrap();
-        s.expire(10_999);
-        assert!(s.slot("temp").is_some());
-        s.expire(11_000);
-        assert!(s.slot("temp").is_none());
     }
 
     fn reading(v: serde_json::Value) -> crate::values::Reading {
@@ -1167,7 +1109,7 @@ mod tests {
         ]});
         let mut values = Values::default();
         let mut s = Screens::default();
-        let slot = s.put("power", template, &values, 0, false).unwrap();
+        let slot = s.put("power", template, &values).unwrap();
         let shown = |s: &Screens| s.get(slot).unwrap().screen.clone();
         // Nothing set yet: dashes, labels kept.
         let first = shown(&s);
