@@ -303,6 +303,16 @@ impl Language {
         }
     }
 
+    /// "21 November" / "21. November"
+    #[must_use]
+    pub fn day_month(self, t: &LocalTime) -> String {
+        let month = self.month(t.month);
+        match self {
+            Self::En => format!("{} {month}", t.day),
+            Self::De => format!("{}. {month}", t.day),
+        }
+    }
+
     /// "November 2026"
     #[must_use]
     pub fn month_year(self, t: &LocalTime) -> String {
