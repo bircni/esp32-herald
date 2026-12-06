@@ -14,11 +14,10 @@ use crate::{
     color::Color,
     de::format_float,
     gfx::{self, Align, Canvas, Font},
-    i18n::{Language, Text},
+    i18n::Language,
     model::Env,
     screen::{ChartStyle, Entry, GaugeStyle, Row, Screen, TextSize, Widget, Zone},
     theme::Theme,
-    weather::deg,
 };
 
 const TITLE_H: i32 = 42;
@@ -128,16 +127,18 @@ fn font_for(px: f32) -> Font {
     }
 }
 
+/// The fonts [`font_for`] picks from, largest first.
+const STEPS: [Font; 6] = [
+    Font::Huge,
+    Font::Temp,
+    Font::Big,
+    Font::Medium,
+    Font::Body,
+    Font::Small,
+];
+
 /// [`font_for`], stepping down until `text` fits `width`.
 fn fit(px: f32, text: &str, width: i32) -> Font {
-    const STEPS: [Font; 6] = [
-        Font::Huge,
-        Font::Temp,
-        Font::Big,
-        Font::Medium,
-        Font::Body,
-        Font::Small,
-    ];
     let first = font_for(px);
     let from = STEPS.iter().position(|f| *f == first).unwrap_or(0);
     gfx::fitting_font(&STEPS[from..], text, width)
@@ -155,9 +156,6 @@ fn live_key(app: &App, w: &Widget, env: &Env) -> i64 {
         Widget::Clock => env
             .local
             .map_or(-1, |t| i64::from(t.hour) * 60 + i64::from(t.minute)),
-        Widget::Weather => app.weather.as_ref().map_or(-1, |w| {
-            ((w.temp_c.round() as i64) << 8) | (w.condition as i64 * 2 + i64::from(w.is_day))
-        }),
         Widget::Value { .. }
         | Widget::Gauge { .. }
         | Widget::Chart { .. }
@@ -167,7 +165,8 @@ fn live_key(app: &App, w: &Widget, env: &Env) -> i64 {
         | Widget::Text { .. } => 0,
         // An uploaded icon may change under the same name.
         Widget::Icon { .. } => app.icons.rev() as i64,
-        Widget::Date
+        Widget::Weather
+        | Widget::Date
         | Widget::Hours
         | Widget::Days
         | Widget::Feed
@@ -286,11 +285,18 @@ fn status_bar(c: &mut Canvas<'_>, env: &Env, theme: &Theme, area: Area, title: &
         right -= 30;
     }
     if !title.is_empty() {
-        // Centred on the screen, kept clear of the time and the battery.
-        let room = 2 * (right - area.width / 2).min(area.width / 2 - 96) - 8;
-        let title = gfx::shorten(Font::Bold, title, room.max(40));
-        let at = Point::new(area.width / 2, y);
-        gfx::text(c, Font::Bold, &title, at, Align::Center, theme.fg);
+        // Centred on the screen, kept clear of the time and the battery;
+        // where that leaves too little room, right after the time.
+        let after_time = 16 + gfx::text_width(Font::Bold, &time) + 16;
+        let room = 2 * (right - area.width / 2).min(area.width / 2 - after_time) - 8;
+        if gfx::text_width(Font::Bold, title) <= room {
+            let at = Point::new(area.width / 2, y);
+            gfx::text(c, Font::Bold, title, at, Align::Center, theme.fg);
+        } else {
+            let title = gfx::shorten(Font::Bold, title, (right - 8 - after_time).max(40));
+            let at = Point::new(after_time, y);
+            gfx::text(c, Font::Bold, &title, at, Align::Left, theme.fg);
+        }
     }
     gfx::fill(
         c,
@@ -322,8 +328,13 @@ struct Cell<'a> {
 }
 
 impl Cell<'_> {
-    fn color(&self, c: Option<Color>, default: Rgb565) -> Rgb565 {
-        c.map_or(default, |c| c.rgb565(self.theme))
+    const fn color(&self, c: Option<Color>, default: Rgb565) -> Rgb565 {
+        match c {
+            // Black and white: a colour of its own would only be dithered.
+            Some(Color::Rgb(..)) if self.mono => self.theme.fg,
+            Some(c) => c.rgb565(self.theme),
+            None => default,
+        }
     }
 
     const fn x(&self) -> i32 {
@@ -416,6 +427,46 @@ impl Cell<'_> {
         );
     }
 
+    /// Text centred between `top` and `bottom`, in the font for `px` or
+    /// the largest smaller one that fits both ways.
+    fn fitted(
+        &self,
+        c: &mut Canvas<'_>,
+        text: &str,
+        (top, bottom): (i32, i32),
+        px: f32,
+        color: Rgb565,
+    ) {
+        let first = font_for(px);
+        let from = STEPS.iter().position(|f| *f == first).unwrap_or(0);
+        let font = gfx::fitting_font_in(&STEPS[from..], text, (self.w() - 24, bottom - top));
+        let at = Point::new(self.cx(), i32::midpoint(top, bottom));
+        gfx::text(c, font, text, at, Align::Center, color);
+    }
+
+    /// `text` over a bar `height` high filled to `frac`, the pair centred
+    /// below the label.
+    fn over_bar(
+        &self,
+        c: &mut Canvas<'_>,
+        text: &str,
+        labelled: bool,
+        max_px: f32,
+        (height, frac, color): (i32, f32, Rgb565),
+    ) {
+        let (top, bottom) = self.body(labelled);
+        let gap = 10;
+        let room = bottom - top - height - gap;
+        let first = font_for(self.big().min(max_px));
+        let from = STEPS.iter().position(|f| *f == first).unwrap_or(0);
+        let font = gfx::fitting_font_in(&STEPS[from..], text, (self.w() - 24, room));
+        let text_h = gfx::font_height(font).min(room);
+        let start = i32::midpoint(top, bottom) - (text_h + gap + height) / 2;
+        let at = Point::new(self.cx(), start + text_h / 2);
+        gfx::text(c, font, text, at, Align::Center, self.theme.fg);
+        self.bar(c, start + text_h + gap, height as u32, frac, color);
+    }
+
     /// A horizontal bar with a track, filled to `frac`.
     fn bar(&self, c: &mut Canvas<'_>, y: i32, height: u32, frac: f32, color: Rgb565) {
         let w = (self.w() - 24) as u32;
@@ -478,8 +529,8 @@ fn widget(app: &App, widget: &Widget, c: &mut Canvas<'_>, env: &Env, cell: &Cell
             match style {
                 GaugeStyle::Bar => {
                     let text = with_unit(&number, unit);
-                    cell.centered(c, &text, cy - 4, cell.big().min(40.0), t.fg);
-                    cell.bar(c, cy + 24, 10, frac, color);
+                    let labelled = !label.trim().is_empty();
+                    cell.over_bar(c, &text, labelled, 40.0, (10, frac, color));
                 }
                 GaugeStyle::Ring => {
                     let r = ((cell.w().min(cell.h() - 24)) as f32 * 0.36).max(10.0);
@@ -509,8 +560,9 @@ fn widget(app: &App, widget: &Widget, c: &mut Canvas<'_>, env: &Env, cell: &Cell
             cell.label(c, label);
             let frac = (value / max).clamp(0.0, 1.0);
             let pct = format!("{}%", (frac * 100.0).round() as i32);
-            cell.centered(c, &pct, cy - 6, cell.big().min(36.0), t.fg);
-            cell.bar(c, cy + 18, 12, frac, cell.color(*color, t.accent));
+            let labelled = !label.trim().is_empty();
+            let bar = (12, frac, cell.color(*color, t.accent));
+            cell.over_bar(c, &pct, labelled, 36.0, bar);
         }
         Widget::Chart {
             label,
@@ -560,7 +612,9 @@ fn widget(app: &App, widget: &Widget, c: &mut Canvas<'_>, env: &Env, cell: &Cell
                 || "--:--".to_owned(),
                 |now| countdown(until - now, app.lang()),
             );
-            cell.centered(c, &text, cy + 6, cell.big(), cell.color(*color, t.accent));
+            let (top, bottom) = cell.body(!label.trim().is_empty());
+            let color = cell.color(*color, t.accent);
+            cell.fitted(c, &text, (top, bottom), cell.big(), color);
         }
         Widget::Text {
             label,
@@ -627,11 +681,14 @@ fn widget(app: &App, widget: &Widget, c: &mut Canvas<'_>, env: &Env, cell: &Cell
                 || "--:--".to_owned(),
                 |t| format!("{:02}:{:02}", t.hour, t.minute),
             );
-            cell.centered(c, &text, cy, cell.big() * 1.1, t.fg);
+            // As large as the card allows, up to the dashboard's clock.
+            let fonts = [Font::Clock, Font::Day, Font::Huge, Font::Temp, Font::Big];
+            let font = gfx::fitting_font_in(&fonts, &text, (cell.w() - 24, cell.h() - 16));
+            gfx::text(c, font, &text, Point::new(cx, cy), Align::Center, t.fg);
         }
-        Widget::Weather => weather(app, c, cell),
         // Drawn by `data::paint`.
-        Widget::Date
+        Widget::Weather
+        | Widget::Date
         | Widget::Hours
         | Widget::Days
         | Widget::Feed
@@ -717,14 +774,18 @@ fn list(c: &mut Canvas<'_>, rows: &[Row], labelled: bool, cell: &Cell<'_>) {
     };
     let font = if row_h >= 32 && fits(Font::Medium) {
         Font::Medium
-    } else {
+    } else if row_h >= gfx::font_height(Font::Body) + 2 {
         Font::Body
+    } else {
+        Font::Small
     };
     let start = top + (bottom - top - row_h * count) / 2;
     let (x0, x1) = (cell.x() + 14, cell.x() + cell.w() - 14);
+    // Hairlines only where they stay clear of the text.
+    let ruled = row_h >= gfx::font_height(font) + 6;
     for (i, row) in rows.iter().enumerate() {
         let y = start + row_h * i as i32 + row_h / 2;
-        if i > 0 {
+        if i > 0 && ruled {
             let rule = start + row_h * i as i32;
             gfx::fill(c, gfx::rect(x0, rule, (x1 - x0) as u32, 1), cell.muted());
         }
@@ -744,27 +805,38 @@ fn list(c: &mut Canvas<'_>, rows: &[Row], labelled: bool, cell: &Cell<'_>) {
     }
 }
 
+/// Columns for `count` tiles in a `width` x `height` card: the
+/// arrangement that gives each tile the most room for its value, which
+/// reads best about twice as wide as high.
+fn grid_columns(count: i32, width: i32, height: i32) -> i32 {
+    (1..=count.max(1))
+        .max_by_key(|&cols| {
+            let rows = (count + cols - 1) / cols;
+            (height / rows).min(width / cols / 2)
+        })
+        .unwrap_or(1)
+}
+
 fn grid(c: &mut Canvas<'_>, tiles: &[Row], cell: &Cell<'_>) {
     let count = tiles.len().max(1) as i32;
-    let cols = if count <= 2 {
-        count
-    } else if count <= 4 {
-        2
-    } else {
-        3
-    };
+    let cols = grid_columns(count, cell.w() - 12, cell.h() - 12);
     let rows = (count + cols - 1) / cols;
     let tw = (cell.w() - 12) as f32 / cols as f32;
     let th = (cell.h() - 12) as f32 / rows as f32;
+    // Labels grow a little with the tiles.
+    let label_font = if th >= 64.0 { Font::Body } else { Font::Small };
     for (i, tile) in tiles.iter().enumerate() {
         let (col, row) = ((i as i32 % cols) as f32, (i as i32 / cols) as f32);
         let x = cell.x() as f32 + 6.0 + col * tw + tw / 2.0;
         let y = cell.y() as f32 + 6.0 + row * th;
-        let label = gfx::shorten(Font::Small, &tile.label, tw as i32 - 6);
-        let at = Point::new(x as i32, (y + th * 0.32) as i32);
-        gfx::text(c, Font::Small, &label, at, Align::Center, cell.muted());
+        let label = gfx::shorten(label_font, &tile.label, tw as i32 - 6);
+        let at = Point::new(x as i32, (y + th * 0.3) as i32);
+        gfx::text(c, label_font, &label, at, Align::Center, cell.muted());
         let value = with_unit(&tile.value, &tile.unit);
-        let font = fit((th * 0.32).min(26.0), &value, tw as i32 - 6);
+        let room = (tw as i32 - 6, (th * 0.5) as i32);
+        let first = font_for((th * 0.4).min(40.0));
+        let from = STEPS.iter().position(|f| *f == first).unwrap_or(0);
+        let font = gfx::fitting_font_in(&STEPS[from..], &value, room);
         let color = cell.color(tile.color, cell.theme.fg);
         let at = Point::new(x as i32, (y + th * 0.66) as i32);
         gfx::text(c, font, &value, at, Align::Center, color);
@@ -885,37 +957,6 @@ fn paragraph(
     }
 }
 
-fn weather(app: &App, c: &mut Canvas<'_>, cell: &Cell<'_>) {
-    let t = cell.theme;
-    let (cx, cy) = (cell.cx(), cell.cy());
-    let Some(w) = &app.weather else {
-        cell.centered(c, app.lang().text(Text::NoWeather), cy, 14.0, t.dim);
-        return;
-    };
-    let size = (cell.h() as f32 * 0.38)
-        .min(cell.w() as f32 * 0.3)
-        .min(52.0) as i32;
-    let at = Point::new(cx - size / 2 - 4, cy - 8);
-    icons::weather(c, at, size as u32, w.condition, w.is_day, 1.7, t.dim);
-    let temp = deg(w.temp_c);
-    let font = fit(cell.big().min(40.0), &temp, cell.w() / 2);
-    gfx::text(
-        c,
-        font,
-        &temp,
-        Point::new(cx + 4, cy - 8),
-        Align::Left,
-        t.fg,
-    );
-    cell.centered(
-        c,
-        app.lang().condition(w.condition),
-        cy + size / 2 + 8,
-        13.0,
-        t.dim,
-    );
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -993,6 +1034,13 @@ mod tests {
         // A sixth widget has no room left.
         let s = screen_of(6, grid, &[(1, 1), (1, 1), (1, 2), (1, 1), (1, 1), (1, 1)]);
         assert_eq!(cells(LANDSCAPE, &s, false)[5], None);
+    }
+
+    #[test]
+    fn tiles_follow_the_card_shape() {
+        assert_eq!(grid_columns(4, 360, 80), 4, "wide and low: one row");
+        assert_eq!(grid_columns(4, 240, 150), 2, "squarish: two by two");
+        assert_eq!(grid_columns(3, 100, 300), 1, "tall and narrow: one column");
     }
 
     #[test]

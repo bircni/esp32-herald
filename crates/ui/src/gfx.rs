@@ -243,6 +243,26 @@ pub fn text_width(font: Font, s: &str) -> i32 {
         .map_or(0, |b| b.size.width as i32)
 }
 
+/// How tall `font` draws: from the top of its tallest letters to the
+/// bottom of its descenders.
+#[must_use]
+pub const fn font_height(font: Font) -> i32 {
+    let r = renderer(font);
+    r.get_ascent() as i32 - r.get_descent() as i32
+}
+
+/// The largest of `fonts` (given largest first) in which `s` fits
+/// `width` and `height`; the last one if none does.
+#[must_use]
+pub fn fitting_font_in(fonts: &[Font], s: &str, (width, height): (i32, i32)) -> Font {
+    fonts
+        .iter()
+        .copied()
+        .find(|f| font_height(*f) <= height && text_width(*f, s) <= width)
+        .or_else(|| fonts.last().copied())
+        .unwrap_or(Font::Small)
+}
+
 /// `s` without the characters `font` cannot draw, and without the spaces
 /// that leaves at either end (a symbol in front of a text, for example).
 #[must_use]

@@ -853,6 +853,11 @@ fn epaper_screenshots(dir: &Path, env: &mut Env) -> Result<usize, String> {
         post(app, env, "/api/view", &format!(r#"{{"view":"{name}"}}"#))?;
         shot(app, env, &format!("screen-{name}"))?;
     }
+    for (name, screen) in GRID_SCREENS {
+        request(app, env, "PUT", &format!("/api/screens/{name}"), screen)?;
+        post(app, env, "/api/view", &format!(r#"{{"view":"{name}"}}"#))?;
+        shot(app, env, &format!("grid-{name}"))?;
+    }
     env.net = setup_net();
     run(app, env, 60, None);
     shot(app, env, "setup")?;
@@ -879,6 +884,10 @@ fn epaper_screenshots(dir: &Path, env: &mut Env) -> Result<usize, String> {
     for (name, _) in DEMO_SCREENS {
         post(app, env, "/api/view", &format!(r#"{{"view":"{name}"}}"#))?;
         shot(app, env, &format!("screen-{name}"))?;
+    }
+    for (name, _) in GRID_SCREENS {
+        post(app, env, "/api/view", &format!(r#"{{"view":"{name}"}}"#))?;
+        shot(app, env, &format!("grid-{name}"))?;
     }
     post(app, env, "/api/settings", r#"{"language":"de"}"#)?;
     post(app, env, "/api/view", r#"{"view":"home"}"#)?;
@@ -941,9 +950,9 @@ fn large_epaper_screenshots(dir: &Path, env: &mut Env) -> Result<usize, String> 
     Ok(count)
 }
 
-/// Screens laid out in a grid with the data widgets, as the built-in
-/// pages will be.
-const GRID_SCREENS: [(&str, &str); 2] = [
+/// Screens with the data widgets: in a grid, as the built-in pages are,
+/// and laid out by count.
+const GRID_SCREENS: [(&str, &str); 3] = [
     (
         "dashboard",
         r#"{"grid":{"cols":3,"rows":2},"widgets":[
@@ -957,6 +966,11 @@ const GRID_SCREENS: [(&str, &str); 2] = [
             {"type":"date","span":[2,1]},{"type":"sun"},
             {"type":"month","span":[2,1]},
             {"type":"icon","label":"Outside","value":"28","icon":[{"above":25,"icon":"sun"},{"icon":"temperature"}]}]}"#,
+    ),
+    (
+        "weather",
+        r#"{"title":"Weather","widgets":[
+            {"type":"weather"},{"type":"hours"},{"type":"days"},{"type":"sun"}]}"#,
     ),
 ];
 

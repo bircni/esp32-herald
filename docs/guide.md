@@ -110,8 +110,14 @@ row. `"frame": false` drops a widget's card. Up to 8 screens; names are
 | `countdown` | `until` (Unix time), `label`, `color`; counts down on the device |
 | `text` | `text` (up to 120 characters, wrapped; `\n` starts a paragraph), `label`, `size` (`small`, `medium`, `large`: the largest it may take, it shrinks to fit), `color` |
 | `icon` | `icon`, `label`, `value`, `color` |
-| `clock`, `weather` | no fields |
+| `clock`, `weather` | no fields: the time, the weather now with today's range |
 | `date`, `hours`, `days`, `feed`, `month`, `sun` | no fields: the date, the next hours and days of the forecast, the feed, this month, sunrise and sunset |
+
+The widgets without fields draw as large as their card allows: a tall
+`date` card becomes a calendar leaf, `hours` and `days` grow and show as
+many entries as fit side by side, and a `month` too low for every week
+shows the weeks from today's on. On black-and-white displays, colours given
+as `#RRGGBB` are drawn black.
 
 Colours are `red`, `yellow`, `blue`, `green`, `grey`, `white`, `accent`,
 `"#RRGGBB"` or `[r, g, b]`. Icons: `window`, `door`, `temperature`,

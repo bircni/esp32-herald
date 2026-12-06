@@ -463,7 +463,12 @@ function tw(s,size){MC.font=`${size}px "Helvetica Neue",Helvetica,Arial,sans-ser
 const CN="'Avenir Next Condensed','Arial Narrow','Roboto Condensed',sans-serif",CF="500;font-stretch:condensed;font-family:"+CN,FS=[50,30,24,18,14,12],PX=z=>z*(z>40?1.4:1.33),
   dw=(s,z)=>z>24?(MC.font=`500 condensed ${PX(z)}px ${CN}`,MC.measureText(s).width):tw(s,PX(z)),
   dt=(x,y,s,z,c,a,w,b)=>txt(x,y-z*.1,s,PX(z),c,a,w,z>24?CF:b),
-  fz=(p,s,w)=>FS.slice(FS.indexOf(p>=56?50:p>=33?30:p>=21?24:p>=16.5?18:p>=14.5?14:12)).find(z=>dw(s,z)<=w)||12;
+  zf=p=>p>=56?50:p>=33?30:p>=21?24:p>=16.5?18:p>=14.5?14:12,
+  fz=(p,s,w)=>FS.slice(FS.indexOf(zf(p))).find(z=>dw(s,z)<=w)||12,
+  // How tall each device font draws, and the largest of zs in which s fits w by h; 62 and 78 are its digit-only fonts.
+  FH={12:16,14:18,18:24,24:32,30:38,50:63,62:78,78:98},
+  fitIn=(zs,s,w,h)=>zs.find(z=>FH[z]<=h&&dw(s,z)<=w)||zs[zs.length-1];
+const WDAYS=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
 function txt(x,y,s,size,color,align,w,weight){const a=align||"left",ww=w||300,left=a==="center"?x-ww/2:a==="right"?x-ww:x;return`<div style="${box(left,y-size*.62,ww,size*1.25)}font-size:${size}px;line-height:${size*1.25}px;color:${color};text-align:${a};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${weight?"font-weight:"+weight:""}">${esc(s)}</div>`}
 function icon(x,y,size,paths,color,sw){return`<div style="${box(x,y,size,size)}">${svg(paths,size,color,sw)}</div>`}
 function drawHome(t){
@@ -550,7 +555,9 @@ function drawScreen(t,sc,A,smp){
 // The status bar: the time, the title in the middle, the battery where there is one.
 function bar(t,A,ti){const b=S&&S.battery,y=19,F=(X,Y,W,H,c)=>`<div style="${box(X,Y,W,H)}${c}"></div>`;let h=dt(16,y,S&&S.time||"--:--",18,t.fg,"left",90,"500"),r=A.W-16;
   if(b){const p=Math.max(0,Math.min(100,b.percent|0))+"%";h+=dt(r,y,p,14,t.fg,"right",60);r-=dw(p,14)+8;const X=r-26,Y=y-7;h+=F(X,Y,23,14,`border:2px solid ${t.fg};border-radius:3px`)+F(X+23,Y+4,3,6,"background:"+t.fg)+F(X+3,Y+3,17*parseInt(p)/100,8,"background:"+t.fg);r-=30}
-  return h+(ti?dt(A.W/2,y,ti,18,t.fg,"center",Math.max(40,2*Math.min(r-A.W/2,A.W/2-96)-8),"500"):"")+F(12,38,A.W-24,1,"background:"+t.fg)}
+  // The title centred, clear of the time and the battery; where that leaves too little room, right after the time.
+  if(ti){const at=32+dw(S&&S.time||"--:--",18),room=2*Math.min(r-A.W/2,A.W/2-at)-8;h+=dw(ti,18)<=room?dt(A.W/2,y,ti,18,t.fg,"center",room+9,"500"):dt(at,y,ti,18,t.fg,"left",Math.max(40,r-8-at),"500")}
+  return h+F(12,38,A.W-24,1,"background:"+t.fg)}
 // Uploaded icons: 1-bit rows from the top, each padded to whole bytes, top bit leftmost.
 function bitPath(o){let p="";const bpr=Math.ceil(o.w/8);for(let y=0;y<o.h;y++)for(let x=0;x<o.w;x++)if(parseInt(o.bits.substr((y*bpr+(x>>3))*2,2),16)&(128>>(x&7)))p+=`M${x} ${y}h1v1h-1z`;return p}
 function icSvg(n,size,c,sw){const o=OWN[n];return IC[n]?svg(IC[n],size,c,sw):o?`<svg viewBox="0 0 ${o.w} ${o.h}" width="${size}" height="${size}" shape-rendering="crispEdges" aria-hidden="true"><path d="${bitPath(o)}" fill="${c||"currentColor"}"/></svg>`:svg('<rect x="6" y="6" width="12" height="12"/>',size,c,sw)}
@@ -558,25 +565,32 @@ const lbl=(t,s,x,y,w)=>(s=String(s||"").trim())?dt(x+14,y+18,s,14,t.dim,"left",w
 function widget(t,g,x,y,w,h){
   const C=v=>t.m?null:col(v),c=C(g.color)||t.ac,cx=x+w/2,cy=y+h/2,big=Math.min(h*.36,w*.28,64),wx=S&&S.weather,quiet=s=>txt(cx,cy,s,14,t.dim,"center",w-16),U=(v,u)=>v+(u?" "+u:""),
     L=String(g.label||"").trim(),T=y+(L?34:8),B=y+h-8,M=(T+B)/2,hl=(X,Y,W)=>`<div style="${box(X,Y,W,1)}background:${t.dim}"></div>`,
-    ctr=(s,Y,p,k)=>dt(cx,Y,s,fz(p,s,w-12),k,"center",w-12);
+    ctr=(s,Y,p,k)=>dt(cx,Y,s,fz(p,s,w-12),k,"center",w-12),
+    // Text centred below the label in the font for p or the largest smaller one that fits; and text over a bar, the pair centred there.
+    fitted=(s,p,k)=>dt(cx,M,s,fitIn(FS.slice(FS.indexOf(zf(p))),s,w-24,B-T),k,"center",w-12),
+    over=(s,p,bh,f,k)=>{const room=B-T-bh-10,z=fitIn(FS.slice(FS.indexOf(zf(Math.min(big,p)))),s,w-24,room),th=Math.min(FH[z],room),st=M-(th+10+bh)/2;
+      return dt(cx,st+th/2,s,z,t.fg,"center",w-12)+`<div style="${box(x+12,st+th+10,w-24,bh)}border-radius:${bh/2}px;background:${t.rule};overflow:hidden"><div style="height:${bh}px;width:${f*100}%;background:${k}"></div></div>`};
   switch(g.type){
   case"value":{const v=String(g.value??"").trim(),u=String(g.unit||"").trim();if(!u)return lbl(t,L,x,y,w)+ctr(v,M,big,c);
     // The number with its unit in a smaller font after it, the pair centred (the unit a little closer after condensed digits, as drawn there).
     const uz=big>=40?24:18,uw=dw(u,uz),gp=big>=40?16:10,z=fz(big,v,w-24-uw-gp),vw=dw(v,z),l=cx-(vw+gp+uw)/2;return lbl(t,L,x,y,w)+dt(l,M,v,z,c,"left",vw+9)+dt(l+vw+gp-(z>24?8:0),M+4,u,uz,t.dim,"left",uw+9)}
   case"gauge":{const mn=g.min??0,mx=g.max??100,v=g.value??0,f=Math.max(0,Math.min(1,(v-mn)/((mx-mn)||1)));let zc=c;(g.zones||[]).some(z=>v<=+z.to&&(zc=C(z.color)||c));
-    if(g.style==="bar")return lbl(t,g.label,x,y,w)+ctr(U(ff(v),g.unit),cy-4,Math.min(big,40),t.fg)+`<div style="${box(x+12,cy+24,w-24,10)}border-radius:5px;background:${t.rule};overflow:hidden"><div style="height:10px;width:${f*100}%;background:${zc}"></div></div>`;
+    if(g.style==="bar")return lbl(t,g.label,x,y,w)+over(U(ff(v),g.unit),40,10,f,zc);
     const r=Math.max(10,Math.min(w,h-24)*.36),L=2*Math.PI*r;return lbl(t,g.label,x,y,w)+`<svg style="${box(cx-r-8,cy-r+2,2*r+16,2*r+16)}" viewBox="${-r-8} ${-r-8} ${2*r+16} ${2*r+16}"><circle r="${r}" fill="none" stroke="${t.m?t.fg:t.rule}" stroke-width="${t.m?2:9}"/><circle r="${r}" fill="none" stroke="${zc}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${L*f} ${L}" transform="rotate(-90)"/></svg>`+(s=>dt(cx,cy+10,s,fz(Math.min(r*.6,30),s,2*r),t.fg,"center",2*r))(ff(v)+(g.unit||""))}
   case"chart":{const vs=(g.values||[]).slice(-48);if(!vs.length)return lbl(t,g.label,x,y,w);const mn=g.min??Math.min(...vs),mx=g.max??Math.max(...vs),sp=(mx-mn)||1,pw=w-24,py=y+(g.label?30:12),ph=h-(g.label?42:24);let b;
     if(g.style==="bar"){const bw=pw/vs.length;b=vs.map((v,i)=>{const bh=Math.max(1,(v-mn)/sp*ph);return`<rect x="${(i*bw+1).toFixed(1)}" y="${(ph-bh).toFixed(1)}" width="${Math.max(bw-2,1).toFixed(1)}" height="${bh.toFixed(1)}" fill="${c}" rx="1"/>`}).join("")}
     else b=`<polyline points="${vs.map((v,i)=>(i*pw/Math.max(vs.length-1,1)).toFixed(1)+","+(ph-(v-mn)/sp*ph).toFixed(1)).join(" ")}" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
     return lbl(t,g.label?g.label+(g.unit?" ("+String(g.unit).trim()+")":""):"",x,y,w)+`<svg style="${box(x+12,py,pw,ph)}" viewBox="0 0 ${pw} ${ph}" preserveAspectRatio="none">${b}</svg>`}
   case"list":{let s=lbl(t,L,x,y,w);const rows=(g.rows||[]).slice(0,6),n=Math.max(rows.length,1),rh=Math.min((B-T)/n|0,44),st=T+((B-T-rh*n)/2|0),x0=x+14,x1=x+w-14,
-    vs=rows.map(r=>U(String(r.value??"").trim(),r.unit)),z=rh>=32&&rows.every((r,i)=>dw(String(r.label||"").trim(),18)+12+dw(vs[i],18)<=w-28)?18:14;
-    // Rows filling the card, a hairline between them; the larger font only where every row fits.
-    rows.forEach((r,i)=>{const yy=st+rh*i+(rh>>1),vw=dw(vs[i],z);if(i)s+=hl(x0,st+rh*i,x1-x0);s+=dt(x0,yy,String(r.label||"").trim(),z,t.fg,"left",x1-x0-vw-12)+dt(x1,yy,vs[i],z,C(r.color)||t.fg,"right",vw+9)});return s}
-  case"grid":{const ts=(g.tiles||[]).slice(0,6),n=ts.length||1,cl=n<=2?n:n<=4?2:3,tw=(w-12)/cl,th=(h-12)/Math.ceil(n/cl);return ts.map((tl,i)=>{const tx=x+6+(i%cl)*tw,ty=y+6+Math.floor(i/cl)*th;const v=U(String(tl.value??""),tl.unit);return dt(tx+tw/2,ty+th*.32,tl.label,12,t.dim,"center",tw-6)+dt(tx+tw/2,ty+th*.66,v,fz(Math.min(th*.32,26),v,tw-6),C(tl.color)||t.fg,"center",tw-6)}).join("")}
-  case"progress":{const f=Math.max(0,Math.min(1,(g.value??0)/(g.max||100)));return lbl(t,g.label,x,y,w)+ctr(Math.round(f*100)+"%",cy-6,Math.min(big,36),t.fg)+`<div style="${box(x+12,cy+18,w-24,12)}border-radius:6px;background:${t.rule};overflow:hidden"><div style="height:12px;width:${f*100}%;background:${c}"></div></div>`}
-  case"countdown":{const s=Math.max(0,Math.round((g.until||0)-Date.now()/1000)),d=Math.floor(s/86400),hh=Math.floor(s%86400/3600),mm=Math.floor(s%3600/60),ss=s%60;const v=d?`${d}d ${hh}h`:hh?`${hh}:${String(mm).padStart(2,"0")}`:`${mm}:${String(ss).padStart(2,"0")}`;return lbl(t,g.label,x,y,w)+ctr(v,cy+6,big,c)}
+    vs=rows.map(r=>U(String(r.value??"").trim(),r.unit)),z=rh>=32&&rows.every((r,i)=>dw(String(r.label||"").trim(),18)+12+dw(vs[i],18)<=w-28)?18:rh>=FH[14]+2?14:12,ruled=rh>=FH[z]+6;
+    // Rows filling the card, a hairline between them where it stays clear of the text; the larger font only where every row fits.
+    rows.forEach((r,i)=>{const yy=st+rh*i+(rh>>1),vw=dw(vs[i],z);if(i&&ruled)s+=hl(x0,st+rh*i,x1-x0);s+=dt(x0,yy,String(r.label||"").trim(),z,t.fg,"left",x1-x0-vw-12)+dt(x1,yy,vs[i],z,C(r.color)||t.fg,"right",vw+9)});return s}
+  case"grid":{const ts=(g.tiles||[]).slice(0,6),n=ts.length||1;
+    // The columns that give each tile the most room for its value (best about twice as wide as high); on a tie the most columns.
+    let cl=1,best=-1;for(let k=1;k<=n;k++){const sc=Math.min(Math.floor((h-12)/Math.ceil(n/k)),Math.floor((w-12)/k/2));if(sc>=best){best=sc;cl=k}}
+    const tw=(w-12)/cl,th=(h-12)/Math.ceil(n/cl),lz=th>=64?14:12;return ts.map((tl,i)=>{const tx=x+6+(i%cl)*tw,ty=y+6+Math.floor(i/cl)*th;const v=U(String(tl.value??""),tl.unit);return dt(tx+tw/2,ty+th*.3,tl.label,lz,t.dim,"center",tw-6)+dt(tx+tw/2,ty+th*.66,v,fitIn(FS.slice(FS.indexOf(zf(Math.min(th*.4,40)))),v,tw-6,th*.5|0),C(tl.color)||t.fg,"center",tw-6)}).join("")}
+  case"progress":{const f=Math.max(0,Math.min(1,(g.value??0)/(g.max||100)));return lbl(t,L,x,y,w)+over(Math.round(f*100)+"%",36,12,f,c)}
+  case"countdown":{const s=Math.max(0,Math.round((g.until||0)-Date.now()/1000)),d=Math.floor(s/86400),hh=Math.floor(s%86400/3600),mm=Math.floor(s%3600/60),ss=s%60;const v=d?`${d}d ${hh}h`:hh?`${hh}:${String(mm).padStart(2,"0")}`:`${mm}:${String(ss).padStart(2,"0")}`;return lbl(t,L,x,y,w)+fitted(v,big,c)}
   case"text":{const fs={small:[14,12],large:[24,18,14,12]}[g.size]||[18,14,12],mw=w-28,LH={12:18,14:21,18:26,24:34},k=C(g.color)||t.fg,
     ps=String(g.text??"").split(/\r?\n/).filter(p=>p.trim()),
     // Lines as [paragraph, is a time, text]: a leading time or time range goes small above its paragraph.
@@ -591,17 +605,71 @@ function widget(t,g,x,y,w,h){
     // Wide and low: the icon beside its value; else the value under the icon; a missing value shows only the icon.
     if(hv&&w>2*H){const s=Math.min(H*.6,56)|0,z=fz(28,v,w-s-52),vw=dw(v,z),l=cx-(s+16+vw)/2;return lbl(t,L,x,y,w)+I(l+s/2,M,s)+dt(l+s+16,M,v,z,t.fg,"left",vw+9)}
     const s=Math.min(H*(hv?.5:.7),w*.45,72),iy=M-(s+(hv?36:0))/2+s/2;return lbl(t,L,x,y,w)+I(cx,iy,s)+(hv?ctr(v,iy+s/2+22,26,t.fg):"")}
-  case"clock":return ctr((S&&S.time)||"--:--",cy,big*1.1,t.fg);
-  case"weather":{if(!wx)return quiet("No weather");const s=Math.min(h*.38,w*.3,52);return icon(cx-s-4,cy-s/2-8,s,wxPaths(wx.condition,wx.is_day),t.dim,1.7)+txt(cx+4,cy-8,deg(wx.temp_c),Math.min(big,40),t.fg,"left",w/2)+txt(cx,cy+s/2+8,LABEL[wx.condition]||"",13,t.dim,"center",w-12)}
-  case"date":{const d=S&&S.date;return d?txt(cx,cy,`${DAYS[d.weekday]} ${d.day} ${MONTHS[d.month-1]}`,Math.min(big*.7,26),t.fg,"center",w-16):quiet("Waiting for the time")}
-  case"hours":case"days":{const hr=g.type==="hours",a=(wx&&(hr?wx.hours:wx.days))||[];if(!a.length)return quiet("No forecast yet");const n=Math.max(1,Math.min(a.length,hr?12:4,Math.floor((w-16)/(hr?46:80)))),cw=(w-16)/n,yy=cy-40;
-    return a.slice(0,n).map((o,i)=>{const X=x+8+cw*i+cw/2;return txt(X,yy,hr?String(o.hour).padStart(2,"0"):i?DAYS[o.weekday]:"Today",13,t.dim,"center",cw)+icon(X-13,yy+12,26,wxPaths(o.condition,hr?o.is_day:true),t.fg,1.7)+txt(X,yy+56,hr?deg(o.temp_c):`${deg(o.max_c)}/${deg(o.min_c)}`,15,t.fg,"center",cw)+(hr?txt(X,yy+76,o.rain_pct+"%",12,t.dim,"center",cw):"")}).join("")}
+  case"clock":{const s=(S&&S.time)||"--:--";return dt(cx,cy,s,fitIn([78,62,50,30,24],s,w-24,h-16),t.fg,"center",w-12)}
+  case"weather":return wx?wxWidget(t,wx,x,y,w,h):quiet("No weather");
+  case"date":{const d=S&&S.date;return d?dateWidget(t,d,x,y,w,h):quiet("Waiting for the time")}
+  case"hours":case"days":{const hr=g.type==="hours",a=(wx&&(hr?wx.hours:wx.days))||[];return a.length?rowsWidget(t,hr,a,x,y,w,h):quiet("No forecast yet")}
   case"feed":{const it=(S&&S.items)||[];if(!it.length)return quiet("All quiet");const n=Math.max(1,Math.floor((h-16)/30));return it.slice(0,n).map((o,i)=>{const yy=y+23+30*i,k=C(o.color)||t.fg;return(o.icon&&IC[o.icon]?icon(x+10,yy-9,18,IC[o.icon],k,2.2):`<div style="${box(x+14,yy-5,10,10)}border-radius:50%;background:${k}"></div>`)+txt(x+34,yy,o.text,15,t.fg,"left",w-44)}).join("")}
-  case"month":{const d=S&&S.date;if(!d)return quiet("Waiting for the time");const f=(new Date(d.year,d.month-1,1).getDay()+6)%7,dm=new Date(d.year,d.month,0).getDate(),cw=(w-16)/7,rh=(h-12)/(Math.ceil((f+dm)/7)+1),fs=rh>=26&&cw>=30?15:12,x0=x+8+cw/2,y0=y+6+rh/2,R=Math.max(8,Math.min(rh,cw)-2);
-    let s=DAYS.map((n,i)=>txt(x0+cw*i,y0,n.slice(0,2),fs,t.dim,"center",cw)).join("");for(let k=1;k<=dm;k++){const n=f+k-1,X=x0+cw*(n%7),Y=y0+rh*(Math.floor(n/7)+1),on=k===d.day;if(on)s+=`<div style="${box(X-R/2,Y-R/2,R,R)}border-radius:50%;background:${t.fg}"></div>`;s+=txt(X,Y,String(k),fs,on?t.bg:t.fg,"center",cw)}return s}
-  case"sun":{if(!wx||!wx.sunrise)return quiet("No weather yet");const X=cx-40;return icon(X-11,cy-26,22,IC.sun,t.fg,2)+txt(X+20,cy-15,wx.sunrise,16,t.fg)+icon(X-11,cy+4,22,IC.moon,t.fg,2)+txt(X+20,cy+15,wx.sunset,16,t.fg)}
+  case"month":{const d=S&&S.date;return d?monthWidget(t,d,x,y,w,h):quiet("Waiting for the time")}
+  case"sun":return wx&&wx.sunrise?sunWidget(t,wx,x,y,w,h):quiet("No weather yet");
   default:return quiet("Unknown widget");
   }
+}
+// The data widgets, as the device draws them: each fills its card, the larger the card the larger it draws (views/data.rs).
+// Inside a card: 12 free left and right, 8 above and below.
+function wxWidget(t,o,x,y,w,h){
+  const X=x+12,Y=y+8,W=w-24,H=h-16,cx=X+W/2,cy=Y+H/2,tp=deg(o.temp_c),cond=LABEL[o.condition]||"",rg=`${deg(o.min_c)} / ${deg(o.max_c)}`,TF=[24,18,14,12],
+    // Icon and temperature as large as the room allows, the icon a little taller than the digits.
+    main=(rw,rh)=>{const z=fitIn([50,30,24,18,14],tp,rw*3/5|0,rh),tw_=dw(tp,z);return[z,tw_,Math.max(16,Math.min(FH[z]*6/5|0,rh,rw-tw_-10))]},
+    draw=([z,tw_,s],l,m)=>icon(l,m-s/2,s,wxPaths(o.condition,o.is_day),t.dim,1.7)+dt(l+s+10,m,tp,z,t.fg,"left",tw_+9);
+  if(W>=2*H+40){
+    // Wide and low: condition and range in a column on the right.
+    const m=main(W*3/5|0,H),mw=m[2]+10+m[1],lg=dw(cond,14)>dw(rg,14)?cond:rg,z=fitIn(TF,lg,W-mw-20,(H>>1)-2),sw=Math.max(dw(cond,z),dw(rg,z)),l=cx-(mw+20+sw)/2,ln=FH[z]/2+2;
+    return draw(m,l,cy)+dt(l+mw+20,cy-ln,cond,z,t.fg,"left",sw+9)+dt(l+mw+20,cy+ln,rg,z,t.dim,"left",sw+9)}
+  const z=fitIn(TF,cond,W,H/6|0),ln=FH[z]+4,n=H>=130?2:1,m=main(W,H-n*ln-6),row=Math.max(m[2],FH[m[0]]),mid=cy-(row+6+n*ln)/2+row/2,at=mid+row/2+6+ln/2;
+  return draw(m,cx-(m[2]+10+m[1])/2,mid)+dt(cx,at,cond,z,t.fg,"center",W)+(n===2?dt(cx,at+ln,rg,z,t.dim,"center",W):"");
+}
+// Today: a calendar leaf in a tall card, two lines in a middling one, else one line.
+function dateWidget(t,d,x,y,w,h){
+  const W=w-24,H=h-16,cx=x+12+W/2,cy=y+8+H/2,wd=WDAYS[d.weekday],TF=[24,18,14,12];
+  if(H>=140){const hz=fitIn([24,18,14],wd,W,32),my=MONTHS[d.month-1]+" "+d.year,fz_=fitIn(TF,my,W,32),ds=String(d.day),bz=fitIn([78,62,50,30],ds,W,H-FH[hz]-FH[fz_]-12);let at=cy-(FH[hz]+FH[bz]+FH[fz_]+12)/2;
+    let s=dt(cx,at+FH[hz]/2,wd,hz,t.dim,"center",W,"600");at+=FH[hz]+6;s+=dt(cx,at+FH[bz]/2,ds,bz,t.fg,"center",W);at+=FH[bz]+6;return s+dt(cx,at+FH[fz_]/2,my,fz_,t.fg,"center",W)}
+  if(H>=70){const r=d.day+" "+MONTHS[d.month-1],hz=fitIn([24,18,14],wd,W,(H>>1)-2),rz=fitIn(TF,r,W,(H>>1)-2),top=cy-(FH[hz]+FH[rz]+4)/2;
+    return dt(cx,top+FH[hz]/2,wd,hz,t.fg,"center",W,hz===24?"600":"")+dt(cx,top+FH[hz]+4+FH[rz]/2,r,rz,t.fg,"center",W)}
+  const full=`${wd} ${d.day} ${MONTHS[d.month-1].slice(0,3)}`,s=dw(full,14)<=W?full:`${DAYS[d.weekday]} ${d.day} ${MONTHS[d.month-1].slice(0,3)}`;
+  return dt(cx,cy,s,fitIn(TF,s,W,H),t.fg,"center",W);
+}
+// Forecast rows: [[head size, centre, bold], [icon size, centre], [value size, centre], [rain size, centre] or null, height], largest first; the third is the dashboards'.
+const HROWS=[[[18,14],[56,66],[24,118],[18,150],166],[[14,12],[40,50],[18,88],[14,112],128],[[12,10],[28,38],[14,68],[12,88],102],[[12,9],[24,33],[14,58],null,68]],
+  DROWS=[[[24,20,1],[56,74],[18,122],null,140],[[18,16,1],[40,54],[14,90],null,104],[[18,16,1],[28,44],[12,72],null,82],[[18,13,1],[24,38],[12,60],null,70]];
+function rowsWidget(t,hr,a,x,y,w,h){
+  // Hourly forecasts show every second hour, at most six.
+  const step=hr&&a.length>1&&(a[1].hour+24-a[0].hour)%24===1?2:1,cols=(hr?a.filter((_,i)=>i%step===0).slice(0,6):a).map(o=>hr?{h:String(o.hour).padStart(2,"0"),c:o.condition,d:o.is_day,v:deg(o.temp_c),n:o.rain_pct>0?o.rain_pct+"%":null}:{h:DAYS[o.weekday],c:o.condition,d:true,v:`${deg(o.max_c)} ${deg(o.min_c)}`,n:null}),
+    inner=w-32,fit=R=>{const wid=Math.max(...cols.map(o=>Math.max(R[1][0],dw(o.h,R[0][0]),dw(o.v,R[2][0]),o.n&&R[3]?dw(o.n,R[3][0]):0)+8));return Math.max(0,Math.min(cols.length,Math.floor(inner/wid)))},
+    sizes=hr?HROWS:DROWS,want=Math.max(1,Math.min(hr?4:cols.length,cols.length));
+  let R=null,n=0;for(const r of sizes)if(r[4]<=h-16){const k=fit(r);if(k>=want){R=r;n=k;break}}
+  if(!R){R=sizes[sizes.length-1];n=Math.max(1,fit(R))}
+  const top=y+8+Math.max(0,h-16-R[4])/2,cw=Math.floor(inner/n);
+  return cols.slice(0,n).map((o,i)=>{const X=x+16+cw*i+cw/2;return dt(X,top+R[0][1],o.h,R[0][0],t.fg,"center",cw,R[0][2]?"600":"")+icon(X-R[1][0]/2,top+R[1][1]-R[1][0]/2,R[1][0],wxPaths(o.c,o.d),t.fg,1.8)+dt(X,top+R[2][1],o.v,R[2][0],t.fg,"center",cw)+(o.n&&R[3]?dt(X,top+R[3][1],o.n,R[3][0],t.fg,"center",cw):"")}).join("");
+}
+// The month: weekday letters, then the days, today marked; in a card too low for every week, the weeks from today's on.
+function monthWidget(t,d,x,y,w,h){
+  const f=(new Date(d.year,d.month-1,1).getDay()+6)%7,dm=new Date(d.year,d.month,0).getDate(),weeks=Math.ceil((f+dm)/7),cw=Math.floor((w-16)/7),room=h-12,
+    shown=Math.min(weeks,Math.max(1,Math.floor(room/18)-1)),from=Math.min(Math.floor((f+d.day-1)/7),weeks-shown),rh=Math.floor(room/(shown+1)),
+    z=[[24,40,44],[18,32,36],[14,24,28]].find(([,r,c])=>rh>=r&&cw>=c)?.[0]||12,two=DAYS.every(n=>dw(n.slice(0,2),z)<=cw-4),x0=x+8+cw/2,y0=y+6+rh/2;
+  let s=DAYS.map((n,i)=>dt(x0+cw*i,y0,n.slice(0,two?2:1),z,t.dim,"center",cw)).join("");
+  for(let k=1;k<=dm;k++){const n=f+k-1,wk=Math.floor(n/7)-from;if(wk<0||wk>=shown)continue;const X=x0+cw*(n%7),Y=y0+rh*(wk+1),on=k===d.day;
+    if(on){const D=Math.min(Math.min(rh,cw)-2,FH[z]+10);if(D>=FH[z]+2)s+=`<div style="${box(X-D/2,Y-D/2,D,D)}border-radius:50%;background:${t.fg}"></div>`;else{const bw=dw(String(k),z)+6;s+=`<div style="${box(X-bw/2,Y-FH[z]/2,bw,FH[z])}border-radius:3px;background:${t.fg}"></div>`}}
+    s+=dt(X,Y,String(k),z,on?t.bg:t.fg,"center",cw)}
+  return s;
+}
+// Sunrise and sunset: one over the other, or side by side in a wide and low card; as large as fits.
+function sunWidget(t,o,x,y,w,h){
+  const W=w-24,H=h-16,cx=x+12+W/2,cy=y+8+H/2,ts=[[IC.sun,o.sunrise],[IC.moon,o.sunset]],wide=W>=2*H,
+    entry=([z,s])=>[s+10+Math.max(...ts.map(e=>dw(e[1],z))),Math.max(s,FH[z])],
+    fits=sz=>{const[ew,eh]=entry(sz);return wide?2*ew+24<=W&&eh<=H:ew<=W&&2*eh+8<=H},
+    SZ=[[30,40],[24,32],[18,26],[14,22]],sz=SZ.find(fits)||SZ[3],[ew,eh]=entry(sz);
+  return ts.map(([ic,tm],i)=>{const l=wide?cx-ew-12+i*(ew+24):cx-ew/2,m=wide?cy:cy-eh/2-4+i*(eh+8);return icon(l,m-sz[1]/2,sz[1],ic,t.fg,2)+dt(l+sz[1]+10,m,tm,sz[0],t.fg,"left",ew)}).join("");
 }
 function drawView(name){const A=area(),t=themeCols(A),v=(S.views||[]).find(x=>x.name===name),own=screens[name]&&BUILT.includes(name);const inner=v&&v.custom||own?drawScreen(t,screens[name],A):name==="forecast"?drawForecast(t):name==="calendar"?drawCalendar(t):drawHome(t);return{bg:t.bg,html:inner+dots(t,A,S.view)}}
 function fit(dev){const w=dev.parentElement.clientWidth;if(w)dev.style.transform=`scale(${w/480})`}
