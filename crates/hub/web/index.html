@@ -100,7 +100,8 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 .facts{margin:0;display:grid;grid-template-columns:128px minmax(0,1fr);gap:10px 16px;align-items:baseline}
 .facts dt{color:var(--muted);font-size:14px}.facts dd{margin:0;overflow-wrap:anywhere}
 .bezel{width:fit-content;max-width:100%;padding:10px;border-radius:14px;background:var(--bezel)}
-.bezel img{display:block;max-width:100%;max-height:420px;image-rendering:pixelated;background:#fff;border-radius:3px}
+.bezel img{display:block;max-width:100%;max-height:420px;background:#fff;border-radius:3px}
+.bezel img.crisp{image-rendering:pixelated}
 .row{display:flex;align-items:center;gap:14px;min-height:64px;padding:8px 0;border-bottom:1px solid var(--line)}
 .row .grow{flex:1;min-width:0}
 .swatch{flex:none;width:10px;height:10px;border-radius:50%}
@@ -581,6 +582,10 @@ function renderDisplay(d,first){
 }
 function dur(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?`${d} day${d===1?"":"s"} ${h} h`:h?`${h} h ${m} min`:`${m} min`}
 function age(s){const m=Math.floor(s/60);return m<1?"just now":m<60?m+" min ago":m<1440?Math.floor(m/60)+" h "+(m%60)+" min ago":Math.floor(m/1440)+" days ago"}
+// Hard pixel edges only where the picture is enlarged: shrunk that way, whole rows and
+// columns of pixels drop out, and the 1 px lines of the cards with them.
+function crisp(img){img.classList.toggle("crisp",img.naturalWidth>0&&img.getBoundingClientRect().width*devicePixelRatio>=img.naturalWidth)}
+$("d-frame").onload=e=>crisp(e.target);addEventListener("resize",()=>crisp($("d-frame")));
 async function loadFrame(){
   const id=cur;if(dFrame==null){$("d-bezel").hidden=true;return}
   try{const h={};if(token)h["X-Herald-Hub-Token"]=token;const r=await fetch(dpath(id,"/api/frame.bmp"),{headers:h,cache:"no-store"});if(!r.ok||id!==cur)return;

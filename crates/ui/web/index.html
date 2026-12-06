@@ -52,7 +52,8 @@ main{padding:28px 36px 120px;max-width:1000px;width:100%}
 .dev>*{position:absolute}
 body.no-backlight .needs-backlight,body.mono .needs-color,body.no-touch .needs-touch,body:not(.no-touch) .no-touch-only,body:not(.frame) .needs-frame,body:not(.rotatable) .needs-rotate{display:none}
 .screen.framed{margin:0 auto;cursor:default;background:#fff}
-.screen.framed img{display:block;width:100%;height:100%;image-rendering:pixelated}
+.screen.framed img{display:block;width:100%;height:100%}
+.screen.framed img.crisp{image-rendering:pixelated}
 .sleep{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.7);color:#cfd4da;font-size:14px;pointer-events:none}
 .mirror-hint{font-size:13px;color:var(--muted);margin-top:10px}
 .controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;align-items:center}
@@ -672,6 +673,9 @@ function sunWidget(t,o,x,y,w,h){
   return ts.map(([ic,tm],i)=>{const l=wide?cx-ew-12+i*(ew+24):cx-ew/2,m=wide?cy:cy-eh/2-4+i*(eh+8);return icon(l,m-sz[1]/2,sz[1],ic,t.fg,2)+dt(l+sz[1]+10,m,tm,sz[0],t.fg,"left",ew)}).join("");
 }
 function drawView(name){const A=area(),t=themeCols(A),v=(S.views||[]).find(x=>x.name===name),own=screens[name]&&BUILT.includes(name);const inner=v&&v.custom||own?drawScreen(t,screens[name],A):name==="forecast"?drawForecast(t):name==="calendar"?drawCalendar(t):drawHome(t);return{bg:t.bg,html:inner+dots(t,A,S.view)}}
+// Hard pixel edges only where the picture is enlarged: shrunk that way, whole rows and
+// columns of pixels drop out, and the 1 px lines of the cards with them.
+function crisp(img){img.classList.toggle("crisp",img.naturalWidth>0&&img.getBoundingClientRect().width*devicePixelRatio>=img.naturalWidth)}
 function fit(dev){const w=dev.parentElement.clientWidth;if(w)dev.style.transform=`scale(${w/480})`}
 const ro=new ResizeObserver(()=>fit($("dev")));ro.observe($("screen"));
 
@@ -699,10 +703,11 @@ function renderOverview(){
   const dev=$("dev");
   if(S.device&&S.device.frame&&S.frame){// the board sends its picture; nothing to draw here
     const sc=$("screen"),w=S.device.width,h=S.device.height;sc.classList.add("framed");sc.style.aspectRatio=w+"/"+h;sc.style.maxWidth=h>w?"280px":"";dev.hidden=true;let img=$("frame");
-    if(!img){img=document.createElement("img");img.id="frame";img.alt="What the display shows";sc.prepend(img)}
+    if(!img){img=document.createElement("img");img.id="frame";img.alt="What the display shows";img.onload=()=>crisp(img);sc.prepend(img)}
     // The revision starts again at 1 after a restart: a new boot gets a new URL, or the browser shows the image it cached for that number.
     if(!(S.uptime_s>=lastUptime))boot=Date.now();lastUptime=S.uptime_s;
     const src="/api/frame.bmp?r="+S.frame+"&b="+boot;if(img.getAttribute("src")!==src)img.src=src;
+    crisp(img);
   }else{const d=drawView(S.view);dev.style.background=d.bg;dev.innerHTML=d.html;fit(dev)}
   $("sleep").hidden=!S.asleep;
   // The info page has no button, like it has no dot on the display; the arrows reach it.

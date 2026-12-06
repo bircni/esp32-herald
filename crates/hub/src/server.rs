@@ -754,6 +754,19 @@ mod tests {
         )
     }
 
+    /// Pixelated scaling drops whole pixel columns when it shrinks a
+    /// picture, and the 1 px card borders with them: the preview only
+    /// scales that way where it is enlarged, with the class `crisp`.
+    #[test]
+    fn the_preview_shrinks_smoothly() {
+        let rest = PAGE.replace(".bezel img.crisp{image-rendering:pixelated}", "");
+        assert!(
+            !rest.contains("pixelated"),
+            "pixelated scaling where the picture may shrink"
+        );
+        assert!(PAGE.contains(r#"classList.toggle("crisp","#));
+    }
+
     #[test]
     fn the_page_is_cached_by_etag() {
         let t = hub("page", "");
