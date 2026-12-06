@@ -111,12 +111,26 @@ the same items and weather can share one data prefix. Custom screens are each
 display's own setup, made in its web app. The web app's Connections page
 lists every topic with your prefixes filled in.
 
+## Several displays
+
+The hub is one web app for all your displays: it finds them on the network,
+shows how each one is doing, and changes settings, views and screens on many
+at once. Run it on any machine on the same network, with Docker:
+
+```sh
+docker compose up -d --build
+```
+
+or from source with `cargo run --release -p hub`, then open
+`http://<that machine>:8090/`. See [Hub](docs/hub.md).
+
 ## Documentation
 
 - [Using Herald](docs/guide.md): first boot, the web app, views, night mode,
   custom screens and all widgets.
 - [MQTT and HTTP](docs/mqtt-and-http.md): every topic and field, weather,
   Home Assistant automations, the HTTP API and the Claude Code hook.
+- [Hub](docs/hub.md): one web app for several displays, with Docker.
 - [Development](docs/development.md): hardware, project layout, building,
   testing, releasing and design notes.
 - [Adding a board](docs/adding-a-board.md): what a new board needs.

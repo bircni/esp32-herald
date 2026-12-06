@@ -1,0 +1,26 @@
+[package]
+name = "hub"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "One web app for several Herald displays"
+
+[[bin]]
+name = "herald-hub"
+path = "src/main.rs"
+
+[dependencies]
+tiny_http = "0.12"
+# Displays speak plain HTTP: no TLS, which keeps the image small and the
+# build free of C code.
+ureq = { version = "3", default-features = false }
+mdns-sd = { version = "0.22", default-features = false }
+if-addrs = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true
