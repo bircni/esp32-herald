@@ -7,7 +7,8 @@ on:
   pull_request:
     branches:
       - main
-  # A published release gets the firmware images attached.
+  # A published release gets the firmware images attached and the hub
+  # image published; a push to main publishes the nightly hub image.
   release:
     types:
       - published
@@ -143,3 +144,58 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+
+  hub-image:
+    name: Hub image
+    # A release, and every push to main as the nightly image.
+    if: >-
+      github.event_name == 'release'
+      || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # Code whose tests fail publishes no image; the firmware builds are not
+    # part of it.
+    needs: [check]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    # A newer push to main replaces a nightly build still running; releases
+    # always finish.
+    concurrency:
+      group: hub-image-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'push' }}
+    steps:
+      - uses: actions/checkout@v7
+      # The tag (v0.2.0) must name the version the workspace is at.
+      - name: check the version
+        if: github.event_name == 'release'
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          grep -qx "version = \"$v\"" Cargo.toml || { echo "::error::Cargo.toml is not at $v"; exit 1; }
+      # No QEMU: the Dockerfile cross-compiles on the runner's own
+      # architecture for both platforms.
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # A release: v0.2.0 becomes 0.2.0, and latest unless it is a
+      # pre-release. A push to main: nightly.
+      - id: meta
+        uses: docker/metadata-action@v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/herald-hub
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
+            type=raw,value=nightly,enable=${{ github.event_name == 'push' }}
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

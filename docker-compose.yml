@@ -1,0 +1,34 @@
+# The Herald hub. See docs/hub.md.
+#
+#   docker compose up -d --build
+#
+# Then open http://<this machine>:8090/.
+services:
+  hub:
+    build: .
+    image: herald-hub
+    # Or the released image, without building: replace the two lines above
+    # with
+    #   image: ghcr.io/bircni/herald-hub:latest
+    # mDNS (finding displays, reaching <name>.local) is multicast on the
+    # local network, which only the host's own network passes through. On
+    # Linux this is the way to run it; without it, add displays by address
+    # and use the subnet scan, and publish the port instead:
+    #   ports: ["8090:8090"]
+    network_mode: host
+    # Passes on Ctrl-C and `docker compose stop` at once.
+    init: true
+    restart: unless-stopped
+    environment:
+      # Where the web app listens; with host networking, on the host itself.
+      HERALD_HUB_LISTEN: 0.0.0.0:8090
+      # Ask for a token before anything else (recommended when others share
+      # the network):
+      # HERALD_HUB_TOKEN: change-me
+      # Do not use mDNS at all:
+      # HERALD_HUB_MDNS: "off"
+    volumes:
+      - hub-data:/data
+
+volumes:
+  hub-data:

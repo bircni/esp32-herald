@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 26'%3E%3Cpath d='M3 2v22' stroke='%23F2A900' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M3 3h15l-4 5 4 5H3' fill='%23F2A900'/%3E%3C/svg%3E">
+<title>Herald hub</title>
+<style>
+:root{color-scheme:light dark;--navy:#14213D;--amber:#F2A900;--amber2:#FFBB1F;--grey:#8F99AB;--h:40px;
+ --bg:#fff;--field:#fff;--sunk:#F1F4F8;--ink:#1D2840;--muted:#5A6478;--label:#4A5670;--line:#E3E7EE;--edge:#C9D1DE;--link:#1F4FA3;
+ --sel:#14213D;--on-sel:#fff;--band:#14213D;--band2:#22335A;--bar:#14213D;--bezel:#14213D;--glyph:#14213D;--glyph-found:#8FA0C2;
+ --ok:#2F9E6E;--warn:#9A6700;--bad:#B42318;--shadow:rgba(20,33,61,.5)}
+@media (prefers-color-scheme:dark){:root{
+ --bg:#0F1828;--field:#15203A;--sunk:#1A2741;--ink:#E6EBF4;--muted:#9AA6BC;--label:#B6C0D4;--line:#22304B;--edge:#36476B;--link:#93B4F2;
+ --sel:#93B4F2;--on-sel:#0F1828;--band:#0A1120;--band2:#1C2A47;--bar:#1D2B4A;--bezel:#060B16;--glyph:#C9D3E6;--glyph-found:#6A7A9A;
+ --ok:#3CC48A;--warn:#F2C14E;--bad:#FF8A7A;--shadow:rgba(0,0,0,.6)}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;-webkit-text-size-adjust:100%}
+a{color:var(--link)}a:hover{color:var(--ink)}
+:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+[hidden]{display:none!important}
+h1,h2,h3{margin:0;line-height:1.25}
+h1{font-size:30px;font-weight:700;letter-spacing:-.01em;line-height:1.15}
+h2{font-size:20px;font-weight:650}
+h3{font-size:15px;font-weight:650}
+p{margin:0}
+.muted{color:var(--muted)}.sub{color:var(--muted);font-size:13px}.err{color:var(--bad)}.warnt{color:var(--warn)}
+code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--sunk);border-radius:5px;padding:1px 5px}
+
+/* Frame: the navy band and the page */
+.shell{display:flex;min-height:100vh}
+.band{flex:0 0 220px;position:sticky;top:0;height:100vh;background:var(--band);padding:28px 16px 24px;display:flex;flex-direction:column;gap:6px}
+.brand{display:flex;align-items:center;gap:10px;padding:0 14px 26px;color:#fff;font-size:21px;font-weight:700;letter-spacing:-.01em}
+.brand span{font-size:15px;font-weight:600;color:#8FA0C2;letter-spacing:0}
+.nav{display:flex;align-items:center;gap:12px;height:44px;padding:0 14px;border-radius:12px;color:#C9D3E6;text-decoration:none;font-weight:600}
+.nav:hover{color:#fff}.nav[aria-current=page]{background:var(--band2);color:#fff}
+.nav svg{flex:none}
+.foot{margin-top:auto;padding:24px 14px 0;display:flex;flex-direction:column;gap:4px;font-size:13px;color:#8FA0C2;overflow-wrap:anywhere}
+.foot .st{display:flex;align-items:center;gap:8px;color:#E4EAF5}
+main{flex:1;min-width:0;padding:40px 48px 96px}
+.page{display:flex;flex-direction:column;gap:44px}
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px}
+.top .intro{display:flex;flex-direction:column;gap:6px}
+.sec{display:flex;flex-direction:column}
+.sec-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;margin-bottom:16px}
+.sec-intro{display:flex;flex-direction:column;gap:4px;margin-bottom:16px}
+
+/* Controls */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:var(--h);padding:0 16px;border-radius:999px;border:1.5px solid var(--edge);background:var(--field);color:var(--ink);font:inherit;font-weight:600;cursor:pointer;white-space:nowrap;text-decoration:none}
+.btn:hover{border-color:var(--ink);color:var(--ink)}
+.btn.main,.btn.main:hover{background:var(--amber);border-color:var(--amber);color:var(--navy)}.btn.main:hover{background:var(--amber2);border-color:var(--amber2)}
+.btn.sm{height:34px;padding:0 12px;font-size:14px}
+.btn.danger{color:var(--bad)}.btn.danger:hover{border-color:var(--bad)}
+.btn:disabled{opacity:.5;cursor:default}
+.inp,select.inp{display:block;width:100%;height:var(--h);padding:0 12px;border:1.5px solid var(--edge);border-radius:10px;background:var(--field);font:inherit;color:var(--ink);outline:none}
+.inp:focus{border-color:var(--sel)}
+select.inp{-webkit-appearance:none;appearance:none;padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 17px) 52%,calc(100% - 12px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+input[type=number].inp{-moz-appearance:textfield;appearance:textfield}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.lbl{display:flex;align-items:center;gap:8px;height:19px;margin:0 0 6px;font-size:13px;font-weight:600;color:var(--label);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lbl input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--sel)}
+.hint{margin-top:6px;font-size:13px;color:var(--muted)}
+.u{position:relative}.u .inp{padding-right:36px}.u span{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:14px;pointer-events:none}
+.colr{display:flex;gap:8px}.colr input[type=color]{flex:none;width:48px;height:var(--h);padding:3px;border:1.5px solid var(--edge);border-radius:10px;background:var(--field);cursor:pointer}
+.tzc{margin-top:8px}
+.swf{display:flex;align-items:center;gap:12px;height:var(--h)}
+.sw{position:relative;flex:none;width:44px;height:26px;padding:0;border:0;border-radius:999px;background:var(--edge);cursor:pointer}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .12s}
+.sw[aria-checked=true]{background:var(--sel)}.sw[aria-checked=true]::after{left:21px;background:var(--on-sel)}
+.seg{display:inline-flex;flex-wrap:wrap;border:1.5px solid var(--edge);border-radius:20px;overflow:hidden}
+.seg button{height:38px;padding:0 16px;border:0;background:var(--field);font:inherit;font-weight:600;color:var(--ink);cursor:pointer}
+.seg button:hover{background:var(--sunk)}.seg button[aria-pressed=true]{background:var(--sel);color:var(--on-sel)}
+.chip{display:inline-flex;align-items:center;gap:10px;height:var(--h);padding:0 16px 0 12px;border:1.5px solid var(--sel);border-radius:999px;font-weight:600;cursor:pointer}
+.chip input{width:16px;height:16px;margin:0;accent-color:var(--sel)}
+.chip:has(input:not(:checked)){border-color:var(--edge);color:var(--muted)}
+.dot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--grey)}
+.dot.ok{background:var(--ok)}.dot.warn{background:var(--amber)}.dot.bad{background:var(--bad)}
+.foot .dot.ok{background:#3CC48A}
+.row-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+
+/* Lists of displays: the same columns for the ones in the hub and the ones found */
+.grid{display:grid;grid-template-columns:40px minmax(0,1.5fr) minmax(0,1.3fr) 84px minmax(0,.8fr) 196px;align-items:center;column-gap:20px}
+.ghead{font-size:13px;font-weight:600;color:var(--muted);padding-bottom:8px;border-bottom:1.5px solid var(--ink)}
+.drow{min-height:72px;padding:10px 0;align-items:baseline;align-content:center;border-bottom:1px solid var(--line)}
+.drow>.gl,.drow>.row-acts{align-self:center}
+.drow .name{font-weight:650;color:var(--ink);text-decoration:none}.drow a.name:hover{text-decoration:underline}
+.drow .st{display:flex;align-items:center;gap:6px;min-width:0}.drow .st span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gl{display:block;width:40px;height:40px;stroke:var(--glyph)}.gl.found{stroke:var(--glyph-found)}
+.empty{padding:18px 0;color:var(--muted);border-bottom:1px solid var(--line)}
+
+/* A display's page */
+.back{display:inline-flex;align-items:center;gap:6px;width:fit-content;margin-bottom:-26px;font-weight:600;text-decoration:none}
+.who{display:flex;align-items:center;gap:16px}
+.who .gl{width:44px;height:48px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;padding-bottom:12px;border-bottom:1.5px solid var(--ink);margin-bottom:-16px}
+.tab:first-child{margin-left:-14px}
+.tab{height:var(--h);padding:0 14px;border:0;border-radius:999px;background:none;font:inherit;font-weight:600;color:var(--ink);cursor:pointer}
+.tab:hover{background:var(--sunk);color:var(--ink)}
+.ov{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:32px 56px}
+.facts{margin:0;display:grid;grid-template-columns:128px minmax(0,1fr);gap:10px 16px;align-items:baseline}
+.facts dt{color:var(--muted);font-size:14px}.facts dd{margin:0;overflow-wrap:anywhere}
+.bezel{width:fit-content;max-width:100%;padding:10px;border-radius:14px;background:var(--bezel)}
+.bezel img{display:block;max-width:100%;max-height:420px;image-rendering:pixelated;background:#fff;border-radius:3px}
+.row{display:flex;align-items:center;gap:14px;min-height:64px;padding:8px 0;border-bottom:1px solid var(--line)}
+.row .grow{flex:1;min-width:0}
+.swatch{flex:none;width:10px;height:10px;border-radius:50%}
+.tag{display:inline-block;margin-left:8px;padding:0 8px;border:1px solid var(--edge);border-radius:999px;font-size:12px;font-weight:600;color:var(--muted)}
+.grp{display:grid;grid-template-columns:150px minmax(0,1fr);column-gap:32px;border-top:1px solid var(--line)}
+.grp h3{padding-top:24px;line-height:19px}
+.fg{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:18px 20px;padding:24px 0 28px}
+.fld{min-width:0}
+.fld.off .inp,.fld.off .swf,.fld.off .colr,.fld.off .u{opacity:.45}
+.form3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 20px}
+.addf{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) 150px;gap:16px 20px;align-items:end}
+.fg>.btn{align-self:end;justify-self:start}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+details.more{border-top:1px solid var(--line);padding-top:14px}
+details.more summary{cursor:pointer;font-weight:600;color:var(--ink);width:fit-content}
+details.more .inside{display:flex;flex-direction:column;gap:16px;padding-top:12px}
+.bar{position:sticky;bottom:16px;z-index:10;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 12px 12px 20px;border-radius:16px;background:var(--bar);color:#fff;box-shadow:0 14px 30px -18px var(--shadow)}
+.bar.rest{position:static;box-shadow:none}
+.bar .msg{font-weight:600}.bar .msg.err{color:#FFB4A8}
+.bar .btn.ghost{background:transparent;color:#fff;border-color:#4A5C82}.bar .btn.ghost:hover{border-color:#fff}
+.res{display:grid;grid-template-columns:200px minmax(0,1fr);column-gap:20px;padding:12px 0;border-bottom:1px solid var(--line)}
+.res.rh{font-size:13px;font-weight:600;color:var(--muted);border-bottom:1.5px solid var(--ink)}
+.res .rn{display:flex;align-items:center;gap:8px;min-width:0}
+.results{display:flex;flex-direction:column;padding-top:16px}.results h3{margin-bottom:8px}
+.log{max-height:420px;overflow:auto;margin:0;padding:12px 14px;border-radius:12px;background:var(--sunk);font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word}
+dialog{width:calc(100% - 32px);max-width:420px;padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--bg);color:var(--ink);box-shadow:0 30px 60px -20px var(--shadow)}
+dialog::backdrop{background:rgba(20,33,61,.45)}
+dialog .dlg{display:flex;flex-direction:column;gap:14px}
+dialog .btns{justify-content:flex-end}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:50;max-width:calc(100% - 32px);padding:10px 18px;border-radius:12px;background:var(--bar);color:#fff;font-weight:600;font-size:14px}
+@media (prefers-reduced-motion:no-preference){.toast{animation:pop .18s ease-out}@keyframes pop{from{opacity:0;transform:translate(-50%,6px)}}}
+
+@media (max-width:1200px){
+ .grid{grid-template-columns:40px minmax(0,1fr) minmax(0,1fr) 196px}
+ .grid>.c4,.grid>.c5{display:none}
+ .addf{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .addf>.btn{justify-self:start}
+}
+@media (max-width:980px){
+ .form3{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:640px){
+ .grid{grid-template-columns:40px minmax(0,1fr)}
+ .grid>.c3{display:none}
+ .drow>.row-acts{grid-column:2;justify-content:flex-start;align-self:start;margin-top:4px}
+}
+@media (max-width:760px){
+ .shell{flex-direction:column}
+ .band{position:sticky;top:0;z-index:20;height:auto;flex:none;flex-direction:row;align-items:center;gap:4px;padding:8px 12px}
+ .brand{padding:0 10px 0 4px;font-size:18px}.brand span{display:none}
+ .nav{height:40px;padding:0 12px}.foot{display:none}
+ main{padding:24px 16px 96px}
+ .page{gap:36px}
+ .grp{grid-template-columns:1fr}.grp h3{padding-top:20px}.fg{padding-top:14px}
+ .fg,.form3,.addf{grid-template-columns:1fr}
+ .row-acts .btn{height:36px;padding:0 12px}
+ .res{grid-template-columns:120px minmax(0,1fr)}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="band" aria-label="Hub">
+    <div class="brand"><svg width="22" height="26" viewBox="0 0 22 26" aria-hidden="true"><path d="M3 2v22" stroke="#F2A900" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M3 3h15l-4 5 4 5H3" fill="#F2A900"/></svg>Herald <span>hub</span></div>
+    <a class="nav" href="#displays" data-nav="displays"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="12" height="9" rx="1.5"/><rect x="17" y="3" width="5" height="14" rx="1.5"/><path d="M7 19h4"/></svg>Displays</a>
+    <a class="nav" href="#many" data-nav="many"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>All displays</a>
+    <div class="foot" id="foot"></div>
+  </nav>
+  <main>
+
+  <div class="page" data-page="displays">
+    <header class="top">
+      <div class="intro"><h1>Displays</h1><p class="muted" id="l-count">Loading…</p></div>
+      <div style="display:flex;align-items:center;gap:14px"><span class="sub" id="f-when"></span><button class="btn" id="f-go" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>Search again</button></div>
+    </header>
+
+    <section class="sec" aria-labelledby="h-in">
+      <h2 id="h-in" style="margin-bottom:16px">In the hub</h2>
+      <div class="grid ghead" id="l-head" aria-hidden="true" hidden><span></span><span>Display</span><span class="c3">Board</span><span class="c4">Firmware</span><span class="c5">Showing</span><span></span></div>
+      <div id="l-list"></div>
+    </section>
+
+    <section class="sec" aria-labelledby="h-found">
+      <div class="sec-head" style="margin-bottom:16px"><h2 id="h-found">Found on your network</h2><span class="sub" id="f-msg"></span></div>
+      <div class="grid ghead" id="f-head" aria-hidden="true" hidden><span></span><span>Display</span><span class="c3">Board</span><span class="c4">Firmware</span><span class="c5"></span><span></span></div>
+      <div id="f-list"></div>
+    </section>
+
+    <section class="sec" aria-labelledby="h-add">
+      <div class="sec-intro"><h2 id="h-add">Add by address</h2><p class="muted">For a display the search did not find. The hub asks it first, so a typo or a wrong token shows at once.</p></div>
+      <div class="addf">
+        <div><label class="lbl" for="a-host">Host name or address</label><input class="inp" type="text" id="a-host" spellcheck="false" autocomplete="off" placeholder="herald-kitchen.local"></div>
+        <div><label class="lbl" for="a-name">Name (optional)</label><input class="inp" type="text" id="a-name" maxlength="48" placeholder="Kitchen"></div>
+        <div><label class="lbl" for="a-token">Access token</label><input class="inp" type="password" id="a-token" maxlength="64" autocomplete="off" placeholder="Only if it asks for one"></div>
+        <button class="btn main" id="a-add" type="button">Add display</button>
+      </div>
+      <div class="btns" style="align-items:center;margin-top:10px"><span class="err" id="a-err"></span><button class="btn sm" id="a-force" type="button" hidden>Add it anyway</button></div>
+      <details class="more" id="f-scan-box" style="margin-top:8px">
+        <summary>Scan a subnet instead</summary>
+        <div class="inside">
+          <p class="muted">Where mDNS does not get through, such as Docker without host networking, the hub can ask every address of a subnet.</p>
+          <div class="addf">
+            <div><label class="lbl" for="f-subnet">Subnet</label><input class="inp" type="text" id="f-subnet" spellcheck="false" placeholder="192.168.1.0/24" list="f-subnets"><datalist id="f-subnets"></datalist></div>
+            <div><label class="lbl" for="f-port">Port</label><input class="inp" type="number" id="f-port" min="1" max="65535" value="80"></div>
+            <button class="btn" id="f-scan-go" type="button" style="justify-self:start">Scan</button>
+          </div>
+        </div>
+      </details>
+    </section>
+  </div>
+
+  <div class="page" data-page="display" hidden>
+    <a class="back" href="#displays"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Displays</a>
+    <header class="top" style="align-items:center">
+      <div class="who"><span id="d-glyph"></span><div class="intro"><h1 id="d-name"></h1><span id="d-status" style="display:flex;align-items:center;gap:8px;color:var(--label)"></span></div></div>
+      <a class="btn" id="d-open" target="_blank" rel="noopener noreferrer">Open its own web app<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
+    </header>
+    <nav class="tabs" aria-label="On this page">
+      <button class="tab" type="button" data-jump="s-overview">Overview</button><button class="tab" type="button" data-jump="s-settings">Settings</button><button class="tab" type="button" data-jump="s-screens">Screens</button><button class="tab" type="button" data-jump="s-connection">Connection</button>
+    </nav>
+
+    <section class="ov" id="s-overview" aria-label="Overview">
+      <div style="display:flex;flex-direction:column;gap:24px">
+        <dl class="facts" id="d-facts"></dl>
+        <div><span class="lbl">Show on the display</span><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><div class="seg" id="d-views" role="group" aria-label="View"></div><button class="btn" id="d-power" type="button" hidden>Turn off</button></div></div>
+        <div id="d-bezel" hidden><span class="lbl">What it shows now</span><div class="bezel"><img id="d-frame" alt="What the display shows"></div></div>
+      </div>
+      <div class="sec">
+        <div class="sec-head" style="margin-bottom:4px"><h2>Feed</h2><span class="sub" id="d-items-n"></span></div>
+        <div id="d-items"></div>
+      </div>
+    </section>
+
+    <section class="sec" id="s-settings" aria-labelledby="h-set">
+      <div class="sec-head" style="margin-bottom:4px"><h2 id="h-set">Settings</h2><span class="sub">Only what this display's firmware has</span></div>
+      <div id="d-settings"><p class="muted" style="padding:16px 0">Loading…</p></div>
+      <p class="sub" id="d-elsewhere" hidden style="padding-bottom:16px">Views to rotate, hidden pages and value bindings are set in the display's own web app.</p>
+      <div class="bar" id="savebar" hidden><span class="msg" id="save-msg"></span><span class="btns"><button class="btn ghost" id="discard" type="button">Discard</button><button class="btn main" id="save" type="button">Save changes</button></span></div>
+    </section>
+
+    <section class="sec" id="s-screens" aria-labelledby="h-scr">
+      <div class="sec-head" style="margin-bottom:4px"><h2 id="h-scr">Screens</h2><span class="sub">Built with the screen builder in the display's own web app</span></div>
+      <div id="d-screens"></div>
+    </section>
+
+    <section class="sec" id="s-connection" aria-labelledby="h-conn" style="gap:16px">
+      <div class="sec-intro" style="margin:0"><h2 id="h-conn">Connection</h2><p class="muted">How the hub reaches this display. The token stays on the hub and is never shown here.</p></div>
+      <div class="form3">
+        <div><label class="lbl" for="c-name">Name</label><input class="inp" type="text" id="c-name" maxlength="48"></div>
+        <div><label class="lbl" for="c-host">Host name or address</label><input class="inp" type="text" id="c-host" spellcheck="false"></div>
+        <div><label class="lbl" for="c-token">Access token</label><input class="inp" type="password" id="c-token" maxlength="64" autocomplete="new-password"></div>
+      </div>
+      <div class="btns"><button class="btn" id="c-save" type="button">Save connection</button><button class="btn" id="c-forget" type="button" hidden>Forget the token</button><button class="btn danger" id="c-remove" type="button">Remove from the hub</button></div>
+      <details class="more" id="d-log-box" style="margin-top:12px">
+        <summary>Show the display's log</summary>
+        <div class="inside"><pre class="log" id="d-log">Loading…</pre></div>
+      </details>
+    </section>
+  </div>
+
+  <div class="page" data-page="many" hidden>
+    <header class="top"><div class="intro"><h1>All displays</h1><p class="muted">Change several displays at once. Each one reports what it changed.</p></div></header>
+
+    <section class="sec" aria-labelledby="h-to" style="gap:12px">
+      <h2 id="h-to">Displays to change</h2>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px"><span id="m-targets" style="display:contents"></span><span style="width:12px"></span><button class="btn" id="m-all" type="button">Select all</button><button class="btn" id="m-none" type="button">Select none</button></div>
+    </section>
+
+    <section class="sec" aria-labelledby="h-mset">
+      <div class="sec-intro" style="margin-bottom:8px"><h2 id="h-mset">Settings</h2><p class="muted">Tick what to change. Host name, device prefix and access token belong to one display each: change them on its page. <span id="m-prefill"></span></p></div>
+      <div id="m-settings"></div>
+      <div class="bar rest" id="m-bar"><span class="msg" id="m-sum">Tick the settings to change</span><button class="btn main" id="m-apply" type="button">Apply settings</button></div>
+      <div id="m-set-res"></div>
+    </section>
+
+    <section class="sec" aria-labelledby="h-scr-pow">
+      <div class="sec-intro" style="margin-bottom:8px"><h2 id="h-scr-pow">Screens and power</h2><p class="muted">For the displays chosen above.</p></div>
+      <div class="grp"><h3>Copy a screen</h3><div class="fg">
+        <div class="fld"><label class="lbl" for="m-src">From</label><select class="inp" id="m-src"></select></div>
+        <div class="fld"><label class="lbl" for="m-scr">Screen</label><select class="inp" id="m-scr"></select></div>
+        <button class="btn main" id="m-copy" type="button">Copy to the others</button>
+        <p class="hint" style="grid-column:1/-1;margin-top:-8px">The icons it uses come along. A display with its own icon of the same name keeps it, and the result says so.</p>
+      </div></div>
+      <div class="grp"><h3>Show a view</h3><div class="fg">
+        <div class="fld"><label class="lbl" for="m-view">View</label><select class="inp" id="m-view"></select></div>
+        <button class="btn" id="m-show" type="button">Show it</button>
+      </div></div>
+      <div class="grp"><h3>Remove a screen</h3><div class="fg">
+        <div class="fld"><label class="lbl" for="m-rm">Its name</label><input class="inp" type="text" id="m-rm" spellcheck="false" placeholder="energy" maxlength="24"></div>
+        <button class="btn danger" id="m-del" type="button">Remove</button>
+      </div></div>
+      <div class="grp"><h3>Power</h3><div class="fg">
+        <div class="fld"><span class="lbl">Screen</span><div class="btns"><button class="btn" id="m-on" type="button">Turn on</button><button class="btn" id="m-off" type="button">Turn off</button></div></div>
+        <div class="fld"><span class="lbl">Device</span><div class="btns"><button class="btn danger" id="m-restart" type="button">Restart</button></div></div>
+      </div></div>
+      <div id="m-copy-res"></div>
+      <div id="m-act-res"></div>
+    </section>
+  </div>
+  </main>
+</div>
+
+<dialog id="tokdlg"><div class="dlg">
+  <h2>The hub needs its token</h2>
+  <p class="muted">This hub was started with <code>HERALD_HUB_TOKEN</code>. Enter that token; this browser keeps it.</p>
+  <div><label class="lbl" for="tok">Token</label><input class="inp" type="password" id="tok" autocomplete="off"></div>
+  <div class="btns"><button class="btn" id="tok-cancel" type="button">Cancel</button><button class="btn main" id="tok-ok" type="button">Use token</button></div>
+</div></dialog>
+<dialog id="adddlg"><div class="dlg">
+  <h2>Add <span id="ad-title"></span></h2>
+  <p class="muted" id="ad-host"></p>
+  <div><label class="lbl" for="ad-name">Name</label><input class="inp" type="text" id="ad-name" maxlength="48"></div>
+  <div><label class="lbl" for="ad-token">Its access token</label><input class="inp" type="password" id="ad-token" maxlength="64" autocomplete="off"></div>
+  <p class="err" id="ad-err"></p>
+  <div class="btns"><button class="btn" id="ad-cancel" type="button">Cancel</button><button class="btn main" id="ad-ok" type="button">Add display</button></div>
+</div></dialog>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const cap=s=>s?s[0].toUpperCase()+s.slice(1):s;
+const COLORS={red:"#E5484D",yellow:"#F2A900",blue:"#3E7BFA",green:"#2F9E6E",grey:"#8F99AB"};
+const ZONES={"Europe/Berlin":"CET-1CEST,M3.5.0,M10.5.0/3","Europe/London":"GMT0BST,M3.5.0/1,M10.5.0","Europe/Helsinki":"EET-2EEST,M3.5.0/3,M10.5.0/4","UTC":"UTC0","America/New_York":"EST5EDT,M3.2.0,M11.1.0","America/Chicago":"CST6CDT,M3.2.0,M11.1.0","America/Denver":"MST7MDT,M3.2.0,M11.1.0","America/Los_Angeles":"PST8PDT,M3.2.0,M11.1.0","America/Sao_Paulo":"<-03>3","Asia/Dubai":"<+04>-4","Asia/Kolkata":"IST-5:30","Asia/Shanghai":"CST-8","Asia/Tokyo":"JST-9","Australia/Sydney":"AEST-10AEDT,M10.1.0,M4.1.0/3","Pacific/Auckland":"NZST-12NZDT,M9.5.0,M4.1.0/3"};
+const BUILT=["home","forecast","calendar"];
+
+// The settings the hub shows, by group. own: belongs to one display, so not on the page for many.
+const FIELDS=[
+ {g:"Look",k:"theme",l:"Theme",t:"select",x:[["dark","Dark"],["light","Light"]]},
+ {g:"Look",k:"language",l:"Language",t:"select",x:[["en","English"],["de","Deutsch"]]},
+ {g:"Look",k:"accent_color",l:"Accent colour",t:"color"},
+ {g:"Look",k:"brightness",l:"Brightness",t:"int",x:[5,100],unit:"%"},
+ {g:"Look",k:"sleep_secs",l:"Turn off after",t:"int",x:[0,86400],unit:"s",hint:"Without a touch; 0 keeps it on"},
+ {g:"Look",k:"orientation",l:"Orientation",t:"select",x:[["default","As the board comes"],["upright","Upright"],["landscape","Landscape"]]},
+ {g:"Look",k:"upside_down",l:"Upside down",t:"bool"},
+ {g:"Time",k:"timezone",l:"Time zone",t:"tz"},
+ {g:"Time",k:"ntp_server",l:"Time server",t:"text"},
+ {g:"Night",k:"night",l:"Night mode",t:"bool"},
+ {g:"Night",k:"night_from",l:"From",t:"time"},
+ {g:"Night",k:"night_until",l:"Until",t:"time"},
+ {g:"Night",k:"night_brightness",l:"Brightness at night",t:"int",x:[0,100],unit:"%"},
+ {g:"Rotation",k:"rotate",l:"Rotate views",t:"bool"},
+ {g:"Rotation",k:"rotate_secs",l:"Each view for",t:"int",x:[5,3600],unit:"s"},
+ {g:"Rotation",k:"rotate_from",l:"From",t:"time"},
+ {g:"Rotation",k:"rotate_until",l:"Until",t:"time"},
+ {g:"MQTT",k:"mqtt_host",l:"Broker",t:"text"},
+ {g:"MQTT",k:"mqtt_port",l:"Port",t:"int",x:[1,65535]},
+ {g:"MQTT",k:"mqtt_user",l:"User",t:"text"},
+ {g:"MQTT",k:"mqtt_password",l:"Password",t:"secret"},
+ {g:"MQTT",k:"mqtt_prefix",l:"Device prefix",t:"text",own:true,hint:"This display's own commands and state"},
+ {g:"MQTT",k:"mqtt_data_prefix",l:"Data prefix",t:"text",hint:"Items, values, weather; can be shared"},
+ {g:"Network",k:"hostname",l:"Host name",t:"text",own:true},
+ {g:"Network",k:"token",l:"Access token",t:"secret",own:true},
+];
+const KNOWN=new Set(FIELDS.map(f=>f.k));
+const label=k=>{const f=FIELDS.find(x=>x.k===k);return f?(f.g==="Night"&&f.k!=="night"?"night "+f.l.toLowerCase():f.g==="Rotation"&&f.k!=="rotate"?"rotation "+f.l.toLowerCase():f.l.toLowerCase()):k.replace(/_/g," ")};
+const andList=a=>a.length<2?a.join(""):a.slice(0,-1).join(", ")+" and "+a[a.length-1];
+// Lists and maps, edited on the display itself; "secrets" is the hub's note on what is set.
+const ELSEWHERE=new Set(["rotate_views","hidden","bindings","secrets"]);
+
+// Requests
+let token="";try{token=localStorage.getItem("herald-hub-token")||""}catch(e){}
+let tokenWait=null;
+async function api(method,path,body){
+  for(;;){
+    const headers={"Content-Type":"application/json"};if(token)headers["X-Herald-Hub-Token"]=token;
+    const r=await fetch(path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});
+    if(r.status===401){if(await askToken())continue;throw new Error("The hub needs its token")}
+    const t=await r.text();let d;try{d=t?JSON.parse(t):{}}catch(e){d=t}
+    if(!r.ok){const e=new Error((d&&d.error)||("HTTP "+r.status));e.status=r.status;throw e}
+    return d;
+  }
+}
+function askToken(){if(!tokenWait)tokenWait=new Promise(res=>{const dl=$("tokdlg");$("tok").value="";dl.showModal();const done=ok=>{dl.close();tokenWait=null;res(ok)};$("tok-ok").onclick=()=>{token=$("tok").value.trim();try{localStorage.setItem("herald-hub-token",token)}catch(e){}done(true)};$("tok-cancel").onclick=()=>done(false)});return tokenWait}
+let toastT;function toast(m){let t=document.querySelector(".toast");if(!t){t=document.createElement("div");t.className="toast";t.setAttribute("role","status");document.body.append(t)}t.textContent=m;clearTimeout(toastT);toastT=setTimeout(()=>t.remove(),2600)}
+const dpath=(id,p)=>`/api/displays/${encodeURIComponent(id)}${p||""}`;
+
+// The outline of a display's screen, to scale: tall for upright e-paper, wide for a TFT. Dashed: not in the hub.
+function glyph(dev,found,big){
+  const w=dev&&dev.width,h=dev&&dev.height,s=w&&h?32/Math.max(w,h):0,rw=s?Math.max(8,w*s):30,rh=s?Math.max(8,h*s):20;
+  return`<svg class="gl${found?" found":""}" viewBox="0 0 40 40" aria-hidden="true"><rect x="${(40-rw)/2}" y="${(40-rh)/2}" width="${rw}" height="${rh}" rx="2" fill="none" stroke-width="${big?1.8:2}"${found?' stroke-dasharray="4 3"':""}/></svg>`;
+}
+const screenText=dev=>dev&&dev.width?`${dev.width} × ${dev.height}, ${dev.color===false?"black and white":"colour"}`:"";
+
+// Shared state: the displays in the hub, the ones found, and the page shown.
+let D=[],page="displays",cur=null,hubInfo=null;
+async function loadList(){
+  try{const r=await api("GET","/api/displays");D=r.displays||[];renderList();renderFound();renderTargets();setFoot()}
+  catch(e){setFoot(e.message)}
+}
+function setFoot(err){const on=D.filter(d=>d.online).length;$("foot").innerHTML=(err?`<span class="st"><span class="dot bad"></span>${esc(err)}</span>`:`<span class="st"><span class="dot ${on===D.length?"ok":"warn"}"></span>${on} of ${D.length} online</span>`)+(hubInfo?`<span>Hub ${esc(hubInfo.version)}</span>`:"")}
+
+function status(d){
+  const s=d.state;
+  if(!d.online)return d.error?{dot:"bad",text:cap(d.error)}:{dot:"",text:"Waiting for its answer"};
+  if(s&&s.token_required&&!d.token_set)return{dot:"warn",text:"Needs its access token: set it on its page"};
+  return{dot:"ok",text:""};
+}
+function renderList(){
+  const l=$("l-list");$("l-head").hidden=!D.length;
+  if(!D.length){l.innerHTML='<p class="empty">No displays in the hub yet. Add one found on your network below, or one by its address.</p>';renderCount();return}
+  l.innerHTML=D.map(d=>{const s=d.state||{},st=status(d),dev=s.device;
+    const line=st.text?`<span class="dot ${st.dot}"></span><span class="${st.dot==="bad"?"err":st.dot==="warn"?"warnt":""}">${esc(st.text)}</span>`:`<span class="dot ok"></span><span>Online, ${esc(d.host)}</span>`;
+    const showing=d.online?(s.asleep?"Turned off":esc(cap(s.view||""))):"";
+    return`<div class="grid drow">${glyph(dev,false)}<div style="min-width:0"><a class="name" href="#d/${esc(d.id)}">${esc(d.name)}</a><div class="sub st">${line}</div></div>`+
+      `<div class="c3" style="min-width:0"><div>${esc(dev?dev.name:"")}</div><div class="sub">${esc(screenText(dev))}</div></div><div class="c4">${esc(s.version||"")}</div><div class="c5">${showing}</div>`+
+      `<div class="row-acts"><a class="btn" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">Open</a><a class="btn" href="#d/${esc(d.id)}">Manage</a></div></div>`}).join("");
+  renderCount();
+}
+function renderCount(){
+  const n=newFound().length;
+  $("l-count").textContent=(D.length===1?"1 display in the hub":`${D.length} in the hub`)+(n?`, ${n} more found on your network.`:".");
+}
+
+// Adding by address
+async function addDisplay(force){
+  const host=$("a-host").value.trim();$("a-err").textContent="";$("a-force").hidden=true;
+  if(!host){$("a-err").textContent="Enter a host name or address";return}
+  $("a-add").disabled=true;
+  try{const d=await api("POST","/api/displays",{host,name:$("a-name").value.trim(),token:$("a-token").value.trim(),force:!!force});
+    for(const id of["a-host","a-name","a-token"])$(id).value="";toast(`Added ${d.name}`);await loadList()}
+  catch(e){$("a-err").textContent=e.message;$("a-force").hidden=!(e.status===502||e.status===422)}
+  finally{$("a-add").disabled=false}
+}
+$("a-add").onclick=()=>addDisplay(false);$("a-force").onclick=()=>addDisplay(true);
+$("a-host").onkeydown=e=>{if(e.key==="Enter")addDisplay(false)};
+
+// Finding: over mDNS when the page first opens, again on request, or by scanning a subnet.
+let found=[],searching=false,searched=0,searchErr="",searchHow="",mdnsOn=null;
+const newFound=()=>found.filter(f=>!f.known&&!D.some(d=>d.host===f.host||d.host===f.address));
+async function discoverInfo(){
+  if(mdnsOn!==null)return;
+  try{const r=await api("GET","/api/discover");mdnsOn=!!r.mdns;$("f-subnets").innerHTML=(r.subnets||[]).map(s=>`<option value="${esc(s)}">`).join("");if(!$("f-subnet").value&&r.subnets&&r.subnets.length)$("f-subnet").value=r.subnets[0]}
+  catch(e){mdnsOn=false}
+}
+async function search(body){
+  if(searching)return;
+  searching=true;searchErr="";$("f-go").disabled=$("f-scan-go").disabled=true;renderFound();
+  try{const r=await api("POST","/api/discover",body);found=r.found||[];searched=Date.now();searchHow=body.scan?"Scanned "+(body.subnet||"the hub's networks"):"Over mDNS"}
+  catch(e){searchErr=e.message}
+  finally{searching=false;$("f-go").disabled=$("f-scan-go").disabled=false;renderFound();renderCount()}
+}
+async function searchAgain(){
+  await discoverInfo();
+  if(mdnsOn)return search({mdns:true,scan:false});
+  $("f-scan-box").open=true;
+  if($("f-subnet").value.trim())return scan();
+  searchErr="mDNS is off on this hub: scan a subnet instead.";renderFound();
+}
+const scan=()=>search({mdns:false,scan:true,subnet:$("f-subnet").value.trim(),port:+$("f-port").value||80});
+$("f-go").onclick=searchAgain;$("f-scan-go").onclick=scan;
+function ago(t){const s=Math.round((Date.now()-t)/1000);return s<45?"just now":s<5400?Math.round(s/60)+" min ago":Math.round(s/3600)+" h ago"}
+function renderFound(){
+  $("f-when").textContent=searching?"Searching…":searched?"Searched "+ago(searched):"";
+  $("f-msg").textContent=searching?"Searching, this takes a few seconds":searchErr?"":searched?searchHow+", each one asked whether it is a Herald display":"";
+  const l=$("f-list"),list=newFound();$("f-head").hidden=!!searchErr||!searched||!list.length;
+  if(searching&&!list.length){l.innerHTML='<p class="empty">Looking for displays…</p>';return}
+  if(searchErr){l.innerHTML=`<p class="empty err">${esc(searchErr)}</p>`;return}
+  if(!searched){l.innerHTML='<p class="empty">Not searched yet.</p>';return}
+  if(!list.length){l.innerHTML=`<p class="empty">${found.length?"Every display found is already in the hub.":"No displays answered. If mDNS does not reach them, scan a subnet below."}</p>`;return}
+  l.innerHTML=list.map(f=>{const i=found.indexOf(f),dev=f.device&&typeof f.device==="object"?f.device:null;
+    const line=`${esc(f.host)}, ${f.token_required?'<span class="warnt">needs its access token</span>':"not in the hub yet"}`;
+    return`<div class="grid drow">${glyph(dev,true)}<div style="min-width:0"><div class="name">${esc(f.name||f.host)}</div><div class="sub">${line}</div></div>`+
+      `<div class="c3" style="min-width:0"><div>${esc(f.board||"")}</div><div class="sub">${esc(screenText(dev))}</div></div><div class="c4">${esc(f.version||"")}</div><div class="c5"></div>`+
+      `<div class="row-acts"><button class="btn" type="button" data-add="${i}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add</button></div></div>`}).join("");
+}
+$("f-list").onclick=e=>{const b=e.target.closest("[data-add]");if(b)addFound(found[+b.dataset.add],b)};
+let adding=null;
+async function addFound(f,btn){
+  if(f.token_required){openAdd(f);return}
+  btn.disabled=true;
+  try{const d=await api("POST","/api/displays",{host:f.host,name:f.name||""});f.known=d.id;toast(`Added ${d.name}`);await loadList()}
+  catch(e){toast(e.message);btn.disabled=false}
+}
+function openAdd(f){adding=f;$("ad-title").textContent=f.name||f.host;$("ad-host").textContent=`${f.host} asks for its access token.`;$("ad-name").value=f.name||"";$("ad-token").value="";$("ad-err").textContent="";$("adddlg").showModal();$("ad-token").focus()}
+$("ad-cancel").onclick=()=>$("adddlg").close();
+$("ad-ok").onclick=async()=>{
+  try{const d=await api("POST","/api/displays",{host:adding.host,name:$("ad-name").value.trim(),token:$("ad-token").value.trim()});
+    adding.known=d.id;$("adddlg").close();toast(`Added ${d.name}`);loadList()}
+  catch(e){$("ad-err").textContent=e.message}
+};
+
+// Settings fields, shared by a display's page and the page for many.
+function zoneOptions(){return Object.entries(ZONES).map(([n,v])=>`<option value="${esc(v)}">${esc(n.replace("_"," "))}</option>`).join("")+'<option value="">Other (POSIX TZ string)</option>'}
+function fieldHtml(f,pre,bulk){
+  const{k,l,t,x}=f,id=`${pre}-${k}`,data=`id="${id}" data-key="${esc(k)}"`;
+  const head=bulk?`<label class="lbl"><input type="checkbox" data-inc="${esc(k)}">${esc(l)}</label>`:t==="bool"?`<span class="lbl" id="${id}-l">${esc(l)}</span>`:`<label class="lbl" for="${id}">${esc(l)}</label>`;
+  const aria=bulk?` aria-label="${esc(l)}"`:"";
+  let input;
+  switch(t){
+    case"select":input=`<select class="inp" ${data} data-type="text"${aria}>${x.map(([v,n])=>`<option value="${esc(v)}">${esc(n)}</option>`).join("")}</select>`;break;
+    case"bool":input=`<div class="swf"><button class="sw" type="button" role="switch" aria-checked="false" ${data} data-type="bool" ${bulk?`aria-label="${esc(l)}"`:`aria-labelledby="${id}-l"`}></button><span class="swt">Off</span></div>`;break;
+    case"int":input=`<input class="inp" type="number" ${data} data-type="int"${x?` min="${x[0]}" max="${x[1]}"`:""}${aria}>`;if(f.unit)input=`<div class="u">${input}<span>${esc(f.unit)}</span></div>`;break;
+    case"num":input=`<input class="inp" type="number" step="any" ${data} data-type="num"${aria}>`;break;
+    case"color":input=`<div class="colr"><input type="color" ${data} data-type="color"${bulk?aria:` aria-label="${esc(l)}"`}><input class="inp hex" type="text" maxlength="7" spellcheck="false" aria-label="${esc(l)} as hex"></div>`;break;
+    case"time":input=`<input class="inp" type="time" ${data} data-type="text"${aria}>`;break;
+    case"tz":input=`<select class="inp" ${data} data-type="tz"${aria}>${zoneOptions()}</select><input class="inp tzc" type="text" hidden maxlength="64" spellcheck="false" placeholder="CET-1CEST,M3.5.0,M10.5.0/3" aria-label="POSIX TZ string">`;break;
+    case"secret":input=`<input class="inp" type="password" ${data} data-type="secret" maxlength="64" autocomplete="new-password"${aria}>`;break;
+    default:input=`<input class="inp" type="text" ${data} data-type="text" spellcheck="false"${aria}>`;
+  }
+  return`<div class="fld${bulk?" off":""}" data-f="${esc(k)}">${head}${input}${f.hint?`<p class="hint">${esc(f.hint)}</p>`:""}</div>`;
+}
+function groupsHtml(fields,pre,bulk){
+  const groups=[];for(const f of fields){let g=groups.find(x=>x[0]===f.g);if(!g)groups.push(g=[f.g,[]]);g[1].push(f)}
+  return groups.map(([g,fs])=>`<div class="grp"><h3>${esc(g)}</h3><div class="fg">${fs.map(f=>fieldHtml(f,pre,bulk)).join("")}</div></div>`).join("");
+}
+function readField(el){
+  const t=el.dataset.type;
+  if(t==="bool")return el.getAttribute("aria-checked")==="true";
+  if(t==="int")return el.value===""?null:Math.round(+el.value);
+  if(t==="num")return el.value===""?null:+el.value;
+  if(t==="color")return el.value.toUpperCase();
+  if(t==="tz")return el.value||el.parentElement.querySelector(".tzc").value.trim();
+  return el.value;
+}
+function setSwitch(el,on){el.setAttribute("aria-checked",String(on));const t=el.parentElement.querySelector(".swt");if(t)t.textContent=on?"On":"Off"}
+function writeField(el,v){
+  const t=el.dataset.type;
+  if(t==="bool")setSwitch(el,!!v);
+  else if(t==="color"){el.value=/^#[0-9a-f]{6}$/i.test(v)?v.toLowerCase():"#000000";el.parentElement.querySelector(".hex").value=el.value.toUpperCase()}
+  else if(t==="tz"){const known=Object.values(ZONES).includes(v),c=el.parentElement.querySelector(".tzc");el.value=known?v:"";c.value=known?"":(v||"");c.hidden=known}
+  else if(t==="secret")el.value="";
+  else el.value=v??"";
+}
+const poke=el=>{el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}))};
+document.addEventListener("click",e=>{const s=e.target.closest(".sw");if(s){setSwitch(s,s.getAttribute("aria-checked")!=="true");poke(s)}});
+document.addEventListener("input",e=>{
+  const el=e.target;
+  if(el.type==="color"){const h=el.parentElement.querySelector(".hex");if(h)h.value=el.value.toUpperCase()}
+  if(el.classList.contains("hex")&&/^#[0-9a-f]{6}$/i.test(el.value)){const c=el.parentElement.querySelector("input[type=color]");c.value=el.value.toLowerCase();poke(c)}
+});
+document.addEventListener("change",e=>{if(e.target.dataset.type==="tz"){const c=e.target.parentElement.querySelector(".tzc");c.hidden=!!e.target.value;if(!e.target.value)c.focus()}});
+
+// One display
+let dSettings=null,dScreens={},dRev=null,dFrame=null,dUrl=null;
+async function openDisplay(id){
+  cur=id;dSettings=null;dScreens={};dRev=null;dFrame=null;
+  const known=D.find(d=>d.id===id);
+  $("d-name").textContent=known?known.name:id;$("d-status").innerHTML="";$("d-glyph").innerHTML=glyph(known&&known.state&&known.state.device,false,true);
+  $("d-facts").innerHTML="";$("d-views").innerHTML="";$("d-items").innerHTML="";$("d-items-n").textContent="";$("d-screens").innerHTML="";$("d-bezel").hidden=true;$("d-log-box").open=false;
+  $("d-settings").innerHTML='<p class="muted" style="padding:16px 0">Loading…</p>';$("d-elsewhere").hidden=true;$("savebar").hidden=true;
+  await pollDisplay(true);
+  loadDSettings();
+}
+async function pollDisplay(first){
+  if(page!=="display"||!cur)return;
+  const id=cur;let d;
+  try{d=await api("GET",dpath(id))}catch(e){if(e.status===404){toast("That display is no longer in the hub");location.hash="#displays"}return}
+  if(id!==cur)return;
+  const i=D.findIndex(x=>x.id===id);if(i>=0)D[i]=d;
+  renderDisplay(d,first);
+}
+function renderDisplay(d,first){
+  const s=d.state,st=status(d);
+  $("d-name").textContent=d.name;document.title=d.name+" · Herald hub";
+  $("d-open").href=d.url;
+  $("d-glyph").innerHTML=glyph(s&&s.device,false,true);
+  $("d-status").innerHTML=st.text?`<span class="dot ${st.dot}"></span><span class="${st.dot==="bad"?"err":st.dot==="warn"?"warnt":""}">${esc(st.text)}</span>`:`<span class="dot ok"></span>Online, ${s&&s.asleep?"turned off":"showing "+esc(cap(s?s.view:""))}`;
+  if(first){$("c-name").value=d.name;$("c-host").value=d.host;$("c-token").value=""}
+  $("c-token").placeholder=d.token_set?"Set; type to replace":"None";$("c-forget").hidden=!d.token_set;
+  if(!s)return;
+  const dev=s.device,f=[["Board",dev?`${dev.name}, ${screenText(dev)}`:"–"],["Firmware",s.version],
+    ["Address",s.net&&s.net.ip?s.net.ip+(s.net.rssi!=null?`, ${s.net.rssi} dBm`:""):(s.net?s.net.state:"–")],
+    ["MQTT",s.mqtt==="connected"?`Connected as ${s.mqtt_prefix}`:`${cap(s.mqtt)}, prefix ${s.mqtt_prefix}`]];
+  if(s.night)f.push(["Night mode","On now"]);
+  if(s.battery)f.push(["Battery",`${s.battery.percent}%`]);
+  if(s.uptime_s!=null)f.push(["Running for",dur(s.uptime_s)]);
+  if(s.time)f.push(["Its time",s.time]);
+  f.push(["Access token",s.token_required?(d.token_set?"Required, the hub has it":"Required, the hub has none"):"None"]);
+  $("d-facts").innerHTML=f.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+  $("d-views").innerHTML=(s.views||[]).map(v=>`<button type="button" data-view="${esc(v.name)}" aria-pressed="${v.name===s.view}">${esc(cap(v.name))}</button>`).join("");
+  const back=dev&&dev.backlight;$("d-power").hidden=!back;$("d-power").textContent=s.asleep?"Turn on":"Turn off";
+  const items=s.items||[];
+  $("d-items-n").textContent=items.length===1?"1 item":items.length+" items";
+  $("d-items").innerHTML=items.length?items.map(it=>`<div class="row"><span class="swatch" style="background:${COLORS[it.color]||COLORS.grey}"></span><div class="grow"><div>${esc(it.text)}</div><div class="sub">${esc(it.id)}${it.detail?", "+esc(it.detail):""}, ${esc(age(it.age_s))}</div></div><button class="btn sm" type="button" data-item="${esc(it.id)}">Remove</button></div>`).join(""):'<p class="empty">Nothing in the feed.</p>';
+  if(s.screens_rev!==dRev){dRev=s.screens_rev;loadDScreens()}
+  if(s.frame!==dFrame){dFrame=s.frame;loadFrame()}
+}
+function dur(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?`${d} day${d===1?"":"s"} ${h} h`:h?`${h} h ${m} min`:`${m} min`}
+function age(s){const m=Math.floor(s/60);return m<1?"just now":m<60?m+" min ago":m<1440?Math.floor(m/60)+" h "+(m%60)+" min ago":Math.floor(m/1440)+" days ago"}
+async function loadFrame(){
+  const id=cur;if(dFrame==null){$("d-bezel").hidden=true;return}
+  try{const h={};if(token)h["X-Herald-Hub-Token"]=token;const r=await fetch(dpath(id,"/api/frame.bmp"),{headers:h,cache:"no-store"});if(!r.ok||id!==cur)return;
+    const url=URL.createObjectURL(await r.blob());if(dUrl)URL.revokeObjectURL(dUrl);dUrl=url;$("d-frame").src=url;$("d-bezel").hidden=false}catch(e){}
+}
+async function act(p,body,ok){try{await api("POST",dpath(cur,p),body);if(ok)toast(ok);setTimeout(()=>pollDisplay(false),150)}catch(e){toast(e.message)}}
+$("d-views").onclick=e=>{const b=e.target.closest("[data-view]");if(b)act("/api/view",{view:b.dataset.view})};
+$("d-power").onclick=()=>{const s=(D.find(d=>d.id===cur)||{}).state;act("/api/display",{on:!!(s&&s.asleep)})};
+$("d-items").onclick=async e=>{const b=e.target.closest("[data-item]");if(!b)return;try{await api("DELETE",dpath(cur,"/api/items/"+encodeURIComponent(b.dataset.item)));setTimeout(()=>pollDisplay(false),150)}catch(err){toast(err.message)}};
+document.querySelector(".tabs").onclick=e=>{const b=e.target.closest("[data-jump]");if(b)$(b.dataset.jump).scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"})};
+
+async function loadDSettings(){
+  const id=cur;
+  try{const s=await api("GET",dpath(id,"/api/settings"));if(id!==cur)return;dSettings=s;renderDSettings()}
+  catch(e){if(id===cur)$("d-settings").innerHTML=`<p class="err" style="padding-top:16px">${esc(e.message)}</p><p class="muted" style="padding:4px 0 16px">The settings show up once the display answers${e.status===403?" and the hub has its token (see Connection)":""}.</p>`}
+}
+function renderDSettings(){
+  const s=dSettings,secrets=s.secrets||{};
+  const fields=FIELDS.filter(f=>f.k in s||f.k in secrets);
+  // Settings of newer firmware the hub does not know yet, if they are simple values.
+  const other=Object.keys(s).filter(k=>!KNOWN.has(k)&&!ELSEWHERE.has(k)&&["string","number","boolean"].includes(typeof s[k])).map(k=>({g:"Other",k,l:cap(k.replace(/_/g," ")),t:typeof s[k]==="boolean"?"bool":typeof s[k]==="number"?(Number.isInteger(s[k])?"int":"num"):"text"}));
+  $("d-settings").innerHTML=groupsHtml(fields.concat(other),"d",false);
+  $("d-elsewhere").hidden=!Object.keys(s).some(k=>ELSEWHERE.has(k)&&k!=="secrets");
+  for(const el of $("d-settings").querySelectorAll("[data-key]")){const k=el.dataset.key;writeField(el,s[k]);if(el.dataset.type==="secret")el.placeholder=secrets[k]?"Set; type to replace":"Not set"}
+  const dp=$("d-mqtt_data_prefix");if(dp)dp.placeholder=(s.mqtt_prefix||"herald")+"/data";
+  updateDirty();
+}
+function dDiff(){
+  const d={};if(!dSettings)return d;
+  for(const el of $("d-settings").querySelectorAll("[data-key]")){const k=el.dataset.key,v=readField(el);
+    if(el.dataset.type==="secret"){if(v)d[k]=v}else if(JSON.stringify(v)!==JSON.stringify(dSettings[k]))d[k]=v}
+  return d;
+}
+function updateDirty(){const keys=Object.keys(dDiff()),n=keys.length;$("savebar").hidden=page!=="display"||!n;$("save-msg").textContent=(n===1?"1 unsaved change: ":n+" unsaved changes: ")+keys.map(label).join(", ");$("save-msg").classList.remove("err")}
+$("d-settings").addEventListener("input",updateDirty);$("d-settings").addEventListener("change",updateDirty);
+$("discard").onclick=()=>renderDSettings();
+$("save").onclick=async()=>{
+  const diff=dDiff();$("save").disabled=true;
+  try{dSettings=await api("PUT",dpath(cur,"/api/settings"),diff);renderDSettings();toast("Saved");pollDisplay(false)}
+  catch(e){$("save-msg").textContent=e.message;$("save-msg").classList.add("err")}
+  finally{$("save").disabled=false}
+};
+
+async function loadDScreens(){
+  const id=cur;
+  try{const s=await api("GET",dpath(id,"/api/screens"));if(id!==cur)return;dScreens=s||{};renderDScreens()}
+  catch(e){if(id===cur)$("d-screens").innerHTML=`<p class="empty err">${esc(e.message)}</p>`}
+}
+function renderDScreens(){
+  const names=Object.keys(dScreens);
+  $("d-screens").innerHTML=names.length?names.map(n=>{const sc=dScreens[n]||{},w=(sc.widgets||[]).length,built=BUILT.includes(n);
+    return`<div class="row"><div class="grow"><div style="font-weight:650">${esc(sc.title||cap(n))}${built?'<span class="tag">built-in page, edited</span>':""}</div><div class="sub">${esc(n)}, ${w===1?"1 widget":w+" widgets"}</div></div><button class="btn sm" type="button" data-copy="${esc(n)}">Copy to other displays</button><button class="btn sm danger" type="button" data-rm="${esc(n)}">${built?"Reset":"Remove"}</button></div>`}).join(""):'<p class="empty">No screens of its own yet. Make one in the display\'s own web app.</p>';
+}
+$("d-screens").onclick=async e=>{
+  const c=e.target.closest("[data-copy]"),r=e.target.closest("[data-rm]");
+  if(c){copyFrom={src:cur,name:c.dataset.copy};location.hash="#many";return}
+  if(r&&confirm(`${r.textContent} the screen "${r.dataset.rm}" on this display?`)){try{await api("DELETE",dpath(cur,"/api/screens/"+encodeURIComponent(r.dataset.rm)));toast(r.textContent==="Reset"?"Reset":"Removed");dRev=null;pollDisplay(false)}catch(err){toast(err.message)}}
+};
+$("d-log-box").ontoggle=async()=>{
+  if(!$("d-log-box").open)return;const l=$("d-log");l.textContent="Loading…";
+  try{const t=await api("GET",dpath(cur,"/api/log"));l.textContent=(typeof t==="string"?t:JSON.stringify(t))||"No log lines yet.";l.scrollTop=l.scrollHeight}catch(e){l.textContent=e.message}
+};
+async function saveConn(change){try{const d=await api("PUT",dpath(cur),change);toast("Saved");const i=D.findIndex(x=>x.id===cur);if(i>=0)D[i]=d;renderDisplay(d,true);loadDSettings()}catch(e){toast(e.message)}}
+$("c-save").onclick=()=>{const c={name:$("c-name").value.trim(),host:$("c-host").value.trim()},t=$("c-token").value.trim();if(t)c.token=t;saveConn(c)};
+$("c-forget").onclick=()=>saveConn({token:""});
+$("c-remove").onclick=async()=>{if(!confirm("Remove this display from the hub? The display itself keeps everything."))return;try{await api("DELETE",dpath(cur));toast("Removed from the hub");location.hash="#displays"}catch(e){toast(e.message)}};
+
+// Many displays
+const chosen=new Set();let seenIds=new Set(),copyFrom=null,prefilled=false;
+function renderTargets(){
+  for(const d of D)if(!seenIds.has(d.id)){seenIds.add(d.id);chosen.add(d.id)}
+  for(const id of[...chosen])if(!D.some(d=>d.id===id))chosen.delete(id);
+  $("m-targets").innerHTML=D.length?D.map(d=>`<label class="chip"><input type="checkbox" data-t="${esc(d.id)}"${chosen.has(d.id)?" checked":""}>${esc(d.name)}<span class="dot ${status(d).dot}"></span></label>`).join(""):'<span class="muted">No displays in the hub yet.</span>';
+  const src=$("m-src"),was=src.value;
+  src.innerHTML=D.map(d=>`<option value="${esc(d.id)}">${esc(d.name)}</option>`).join("");
+  if(D.some(d=>d.id===was))src.value=was;
+  const views=new Set(BUILT);for(const d of D)for(const v of(d.state&&d.state.views)||[])if(v.name!=="info")views.add(v.name);
+  const vw=$("m-view"),vwas=vw.value;vw.innerHTML=[...views].map(v=>`<option value="${esc(v)}">${esc(cap(v))}</option>`).join("");if(views.has(vwas))vw.value=vwas;
+  sumBulk();
+}
+$("m-targets").onchange=e=>{const c=e.target.closest("[data-t]");if(c){if(c.checked)chosen.add(c.dataset.t);else chosen.delete(c.dataset.t);sumBulk()}};
+$("m-all").onclick=()=>{for(const d of D)chosen.add(d.id);renderTargets()};
+$("m-none").onclick=()=>{chosen.clear();renderTargets()};
+const targets=()=>D.filter(d=>chosen.has(d.id)).map(d=>d.id);
+$("m-settings").innerHTML=groupsHtml(FIELDS.filter(f=>!f.own),"m",true);
+// The displays' own defaults, until a display's settings fill them in.
+const DEFAULTS={theme:"dark",language:"en",accent_color:"#35D0FF",brightness:80,sleep_secs:300,orientation:"default",upside_down:false,timezone:ZONES["Europe/Berlin"],ntp_server:"pool.ntp.org",night:false,night_from:"22:00",night_until:"07:00",night_brightness:0,rotate:false,rotate_secs:20,rotate_from:"00:00",rotate_until:"00:00",mqtt_host:"",mqtt_port:1883,mqtt_user:"",mqtt_data_prefix:""};
+for(const el of $("m-settings").querySelectorAll("[data-key]"))writeField(el,DEFAULTS[el.dataset.key]);
+const ticked=()=>[...$("m-settings").querySelectorAll("[data-inc]:checked")].map(i=>i.dataset.inc);
+function sumBulk(){const k=ticked(),n=targets().length;$("m-bar").classList.toggle("rest",!k.length);$("m-sum").textContent=k.length?`${cap(andList(k.map(label)))}, for ${n===1?"1 display":n+" displays"}`:"Tick the settings to change"}
+$("m-settings").addEventListener("input",e=>{const f=e.target.closest(".fld");if(f&&!e.target.matches("[data-inc]")){f.querySelector("[data-inc]").checked=true;f.classList.remove("off");sumBulk()}});
+$("m-settings").addEventListener("change",e=>{if(e.target.matches("[data-inc]")){e.target.closest(".fld").classList.toggle("off",!e.target.checked);sumBulk()}});
+async function prefill(){
+  if(prefilled)return;const d=D.find(x=>x.online&&!(x.state&&x.state.token_required&&!x.token_set));if(!d)return;
+  try{const s=await api("GET",dpath(d.id,"/api/settings"));prefilled=true;for(const el of $("m-settings").querySelectorAll("[data-key]"))if(el.dataset.key in s&&el.closest(".fld").classList.contains("off"))writeField(el,s[el.dataset.key]);$("m-prefill").textContent=`The fields start from ${d.name}'s settings.`}catch(e){}
+}
+function results(box,title,rs){
+  const rows=rs.map(r=>{let what;
+    if(!r.ok)what=`<span class="err">${esc(r.error)}</span>`;
+    else{const p=[];
+      if(r.applied)p.push(r.applied.length?"Changed "+andList(r.applied.map(label)):"Nothing to change");
+      if(r.unchanged&&r.unchanged.length)p.push("already set: "+andList(r.unchanged.map(label)));
+      if(r.unsupported&&r.unsupported.length)p.push(`<span class="warnt">not on its firmware: ${esc(andList(r.unsupported.map(label)))}</span>`);
+      if("saved_bytes"in r)p.push("Copied"+(r.icons&&r.icons.length?" with the icons "+esc(andList(r.icons)):""));
+      if(r.kept_icons&&r.kept_icons.length)p.push(`<span class="warnt">kept its own icons of the same name: ${esc(andList(r.kept_icons))}</span>`);
+      what=p.join("; ")||"Done"}
+    return`<div class="res"><span class="rn"><span class="dot ${r.ok?"ok":"bad"}"></span>${esc(r.name)}</span><span>${what}</span></div>`}).join("");
+  $(box).innerHTML=`<div class="results"><h3>${esc(title)}</h3><div class="res rh"><span>Display</span><span>Result</span></div>${rows}</div>`;
+}
+async function bulk(btn,box,title,path,body){
+  if(!body.targets.length){toast("Choose at least one display");return}
+  $(btn).disabled=true;$(box).innerHTML='<p class="muted" style="padding-top:16px">Working…</p>';
+  try{const r=await api("POST",path,body);results(box,title,r.results||[]);loadList()}
+  catch(e){$(box).innerHTML=`<p class="err" style="padding-top:16px">${esc(e.message)}</p>`}
+  finally{$(btn).disabled=false}
+}
+$("m-apply").onclick=()=>{
+  const s={};for(const k of ticked())s[k]=readField($("m-"+k));
+  if(!Object.keys(s).length){toast("Tick at least one setting");return}
+  bulk("m-apply","m-set-res","Settings","/api/bulk/settings",{targets:targets(),settings:s});
+};
+async function loadSourceScreens(want){
+  const id=$("m-src").value,sel=$("m-scr");if(!id){sel.innerHTML="";return}
+  sel.innerHTML="<option>Loading…</option>";
+  try{const s=await api("GET",dpath(id,"/api/screens"));const names=Object.keys(s||{});sel.innerHTML=names.length?names.map(n=>`<option value="${esc(n)}">${esc((s[n]&&s[n].title)||cap(n))}${BUILT.includes(n)?" (built-in page)":""}</option>`).join(""):'<option value="">No screens</option>';if(want&&names.includes(want))sel.value=want}
+  catch(e){sel.innerHTML=`<option value="">${esc(e.message)}</option>`}
+}
+$("m-src").onchange=()=>loadSourceScreens();
+$("m-copy").onclick=()=>{const name=$("m-scr").value;if(!name){toast("Choose a screen");return}
+  bulk("m-copy","m-copy-res",`Copy of ${name}`,"/api/bulk/screen",{targets:targets().filter(t=>t!==$("m-src").value),source:$("m-src").value,name})};
+const send=(btn,title,method,path,body)=>bulk(btn,"m-act-res",title,"/api/bulk/request",{targets:targets(),method,path,body});
+$("m-show").onclick=()=>send("m-show",`Show ${$("m-view").value}`,"POST","/api/view",{view:$("m-view").value});
+$("m-on").onclick=()=>send("m-on","Turn on","POST","/api/display",{on:true});
+$("m-off").onclick=()=>send("m-off","Turn off","POST","/api/display",{on:false});
+$("m-del").onclick=()=>{const n=$("m-rm").value.trim();if(!/^[a-z0-9_-]{1,24}$/.test(n)){toast("Enter a screen name");return}if(confirm(`Remove the screen "${n}" from ${targets().length} display(s)?`))send("m-del",`Remove ${n}`,"DELETE","/api/screens/"+n)};
+$("m-restart").onclick=()=>{if(confirm(`Restart ${targets().length} display(s)?`))send("m-restart","Restart","POST","/api/restart")};
+
+// Pages
+function route(){
+  const h=location.hash.slice(1);let id=null;
+  if(h.startsWith("d/")){page="display";id=decodeURIComponent(h.slice(2))}else page=h==="many"?"many":"displays";
+  for(const s of document.querySelectorAll("[data-page]"))s.hidden=s.dataset.page!==page;
+  const nav=page==="display"?"displays":page;
+  for(const a of document.querySelectorAll("[data-nav]")){if(a.dataset.nav===nav)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")}
+  if(page!=="display"){cur=null;document.title="Herald hub";$("savebar").hidden=true}
+  if(page==="display")openDisplay(id);
+  if(page==="displays"&&!searched&&!searching)searchAgain();
+  if(page==="many"){renderTargets();prefill();if(copyFrom){$("m-src").value=copyFrom.src;loadSourceScreens(copyFrom.name);copyFrom=null;$("m-scr").scrollIntoView({block:"center"})}else if(!$("m-scr").options.length)loadSourceScreens()}
+  window.scrollTo(0,0);
+}
+addEventListener("hashchange",route);
+setInterval(()=>{if(document.hidden)return;if(page==="display")pollDisplay(false);else{loadList();if(page==="displays")renderFound()}},4000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)(page==="display"?pollDisplay(false):loadList())});
+(async()=>{try{hubInfo=await(await fetch("/api/hub")).json()}catch(e){}await loadList();route()})();
+</script>
+</body>
+</html>

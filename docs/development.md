@@ -119,8 +119,13 @@ CI then builds every board and attaches, per board,
 `herald-<board>-<version>-full.bin` (`make full-<board>`: bootloader,
 partition table and app for the first USB install at `0x0`, which also
 erases the settings), `herald-<board>-<version>-update.bin`
-(`make image-<board>`: for updates over WiFi) and `SHA256SUMS`. It stops if
-the tag and the versions in `Cargo.toml` disagree.
+(`make image-<board>`: for updates over WiFi) and `SHA256SUMS`. It also
+publishes the [hub](hub.md) image for `linux/amd64` and `linux/arm64` as
+`ghcr.io/bircni/herald-hub:<version>` and, unless the release is a
+pre-release, `:latest`. It stops if the tag and the versions in `Cargo.toml`
+disagree. The image package starts out private on GitHub: after its first
+release, make it public in the package settings. Every push to `main` whose
+tests pass also publishes the hub image as `:nightly`.
 
 ## Testing
 
