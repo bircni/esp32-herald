@@ -141,7 +141,7 @@ mod tests {
         let mut a = App::new(Profile::CROWPANEL_579, Settings::default(), None);
         let screen = serde_json::from_str(r#"{"widgets":[{"type":"value","value":"1"}]}"#)
             .unwrap_or_else(|e| panic!("{e}"));
-        a.save_screen("energy", screen, 0)
+        a.save_screen("energy", screen)
             .unwrap_or_else(|e| panic!("{e}"));
         let e = Env::default();
         assert_eq!(pages(&a).len(), 3, "dashboard, screen, info");

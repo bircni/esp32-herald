@@ -1,4 +1,4 @@
-//! MQTT, modelled on AWTRIX: one topic prefix, feed items as topics.
+//! MQTT, modelled on AWTRIX: topic prefixes, feed items as topics.
 //!
 //! What goes to the device and what comes from it never share a topic, so a
 //! sender does not hear its own commands back as readings.
@@ -6,20 +6,24 @@
 //! The platforms own the MQTT client; this module maps topics to commands and
 //! decides what to publish.
 //!
-//! One prefix belongs to one display.
+//! Two prefixes: `<prefix>` belongs to one display, for its commands and
+//! reports; `<data>` is where items, values and the weather come from. It is
+//! `<prefix>/data` unless set, and may be shared by several displays.
 //!
 //! To the device:
 //!
-//! | Topic                       | Payload                              |
-//! |-----------------------------|--------------------------------------|
-//! | `<prefix>/data/item/<id>`   | item JSON as for HTTP; empty removes |
-//! | `<prefix>/data/value/<key>` | a value for screens' placeholders, see [`crate::values`]; empty removes |
-//! | `<prefix>/data/screen/<name>` | custom screen JSON; empty removes  |
-//! | `<prefix>/data/weather`     | weather JSON, see [`crate::weather::Pushed`]; empty removes |
-//! | `<prefix>/cmd/clear`        | anything: empties the feed           |
-//! | `<prefix>/cmd/screen`       | `home` or `{"screen":"home"}`: what to show |
-//! | `<prefix>/cmd/settings`     | any subset of the settings           |
-//! | any bound topic             | fills the values bound to it (setting `bindings`) |
+//! | Topic                  | Payload                              |
+//! |------------------------|--------------------------------------|
+//! | `<data>/item/<id>`     | item JSON as for HTTP; empty removes |
+//! | `<data>/value/<key>`   | a value for screens' placeholders, see [`crate::values`]; empty removes |
+//! | `<data>/weather`       | weather JSON, see [`crate::weather::Pushed`]; empty removes |
+//! | `<prefix>/cmd/clear`   | anything: empties the feed           |
+//! | `<prefix>/cmd/screen`  | `home` or `{"screen":"home"}`: what to show |
+//! | `<prefix>/cmd/settings`| any subset of the settings           |
+//! | any bound topic        | fills the values bound to it (setting `bindings`) |
+//!
+//! Screens are the display's own setup, saved on it over HTTP; they do not
+//! come over MQTT.
 //!
 //! Whatever arrives is shown; the device does not care whether the broker
 //! kept a message (retained) or it was just sent. An empty payload is how
@@ -53,7 +57,10 @@ pub struct Config {
     pub port: u16,
     pub user: String,
     pub password: String,
+    /// This display's commands and reports.
     pub prefix: String,
+    /// Where items, values and the weather come from.
+    pub data_prefix: String,
     /// Only for clearing the retained status of older versions, which
     /// published under `<prefix>/state/<hostname>/`.
     pub hostname: String,
@@ -70,6 +77,7 @@ impl Config {
             user: s.mqtt_user.clone(),
             password: s.mqtt_password.clone(),
             prefix: s.mqtt_prefix.clone(),
+            data_prefix: s.data_prefix(),
             hostname: s.hostname.clone(),
             bound: s
                 .bindings
@@ -88,12 +96,11 @@ impl Config {
 
     #[must_use]
     pub fn subscriptions(&self) -> Vec<String> {
-        let p = &self.prefix;
+        let (p, d) = (&self.prefix, &self.data_prefix);
         [
-            format!("{p}/data/item/+"),
-            format!("{p}/data/value/+"),
-            format!("{p}/data/screen/+"),
-            format!("{p}/data/weather"),
+            format!("{d}/item/+"),
+            format!("{d}/value/+"),
+            format!("{d}/weather"),
             format!("{p}/cmd/+"),
         ]
         .into_iter()
@@ -104,12 +111,6 @@ impl Config {
     /// One of this device's own topics.
     fn own(&self, name: &str) -> String {
         format!("{}/state/{name}", self.prefix)
-    }
-
-    /// Where a custom screen lives, retained.
-    #[must_use]
-    pub fn screen_topic(&self, name: &str) -> String {
-        format!("{}/data/screen/{name}", self.prefix)
     }
 
     /// `online` / `offline`, retained; `offline` is the last will.
@@ -151,6 +152,7 @@ impl Config {
     pub fn transport(&self) -> Mqtt {
         Mqtt {
             prefix: self.prefix.clone(),
+            data_prefix: self.data_prefix.clone(),
         }
     }
 }
@@ -165,6 +167,7 @@ pub struct Message<'a> {
 /// HTTP token does not apply.
 pub struct Mqtt {
     pub prefix: String,
+    pub data_prefix: String,
 }
 
 #[derive(Deserialize)]
@@ -191,58 +194,25 @@ impl Transport for Mqtt {
                 payload: msg.payload.to_vec(),
             });
         }
-        let topic = msg
-            .topic
-            .strip_prefix(self.prefix.as_str())
-            .and_then(|t| t.strip_prefix('/'))
-            .ok_or_else(|| reject(404, format!("not our topic: {}", msg.topic)))?;
-
         let blank = is_blank(msg.payload);
-        if let Some(id) = topic.strip_prefix("data/item/") {
-            if blank {
-                // Senders clear items that were never set, and ids this
-                // device would not take; neither is worth an error.
-                let held = app.feed().iter().any(|item| item.id == id);
-                return Ok(if held {
-                    Command::DeleteItem(id.into())
-                } else {
-                    Command::Nothing
-                });
-            }
-            check_item_id(id)?;
-            return Ok(Command::PutItem {
-                id: id.into(),
-                item: parse_item(msg.payload)?,
-            });
+        let under = |prefix: &str| {
+            msg.topic
+                .strip_prefix(prefix)
+                .and_then(|t| t.strip_prefix('/'))
+        };
+        // The two prefixes may be the same: data first, then commands.
+        let data = under(&self.data_prefix);
+        if let Some(command) = data.and_then(|topic| data_command(app, topic, msg.payload, blank)) {
+            return command;
         }
-        if let Some(key) = topic.strip_prefix("data/value/") {
-            let reading = if blank {
-                None
+        let Some(topic) = under(&self.prefix) else {
+            return if data.is_some() && blank {
+                Ok(Command::Nothing)
             } else {
-                Some(crate::values::parse_reading(msg.payload).map_err(|e| reject(400, e))?)
+                Err(reject(404, format!("not our topic: {}", msg.topic)))
             };
-            return Ok(Command::SetValue {
-                key: key.into(),
-                reading,
-            });
-        }
-        if let Some(name) = topic.strip_prefix("data/screen/") {
-            return Ok(if blank {
-                Command::DeleteScreen {
-                    name: name.into(),
-                    save: false,
-                }
-            } else {
-                Command::PutScreen {
-                    name: name.into(),
-                    screen: parse_json::<Value>(msg.payload)?,
-                    save: false,
-                }
-            });
-        }
+        };
         match topic {
-            "data/weather" if blank => Ok(Command::SetWeather(None)),
-            "data/weather" => Ok(Command::SetWeather(Some(parse_json(msg.payload)?))),
             "cmd/clear" => Ok(Command::ClearItems),
             // Clearing a retained command, or a topic this version does
             // not know, asks for nothing.
@@ -262,6 +232,55 @@ impl Transport for Mqtt {
             _ => Err(reject(404, format!("unknown topic: {}", msg.topic))),
         }
     }
+}
+
+/// An item, value or the weather, from a topic under the data prefix;
+/// `None` for any other topic.
+fn data_command(
+    app: &App,
+    topic: &str,
+    payload: &[u8],
+    blank: bool,
+) -> Option<Result<Command, Rejection>> {
+    if let Some(id) = topic.strip_prefix("item/") {
+        if blank {
+            // Senders clear items that were never set, and ids this
+            // device would not take; neither is worth an error.
+            let held = app.feed().iter().any(|item| item.id == id);
+            return Some(Ok(if held {
+                Command::DeleteItem(id.into())
+            } else {
+                Command::Nothing
+            }));
+        }
+        return Some(check_item_id(id).and_then(|()| {
+            Ok(Command::PutItem {
+                id: id.into(),
+                item: parse_item(payload)?,
+            })
+        }));
+    }
+    if let Some(key) = topic.strip_prefix("value/") {
+        let reading = if blank {
+            None
+        } else {
+            match crate::values::parse_reading(payload) {
+                Ok(reading) => Some(reading),
+                Err(e) => return Some(Err(reject(400, e))),
+            }
+        };
+        return Some(Ok(Command::SetValue {
+            key: key.into(),
+            reading,
+        }));
+    }
+    (topic == "weather").then(|| {
+        if blank {
+            Ok(Command::SetWeather(None))
+        } else {
+            parse_json(payload).map(|w| Command::SetWeather(Some(w)))
+        }
+    })
 }
 
 fn is_blank(payload: &[u8]) -> bool {
@@ -411,15 +430,26 @@ mod tests {
     }
 
     fn send(app: &mut App, now_ms: u64, topic: &str, payload: &str) -> Result<Reply, Rejection> {
+        let mqtt = Mqtt {
+            prefix: "home/herald".into(),
+            data_prefix: "home/herald/data".into(),
+        };
+        send_to(&mqtt, app, now_ms, topic, payload)
+    }
+
+    fn send_to(
+        mqtt: &Mqtt,
+        app: &mut App,
+        now_ms: u64,
+        topic: &str,
+        payload: &str,
+    ) -> Result<Reply, Rejection> {
         let env = Env {
             now_ms,
             ..Env::default()
         };
-        let mqtt = Mqtt {
-            prefix: "home/herald".into(),
-        };
         handle(
-            &mqtt,
+            mqtt,
             app,
             &env,
             &Message {
@@ -484,23 +514,53 @@ mod tests {
     }
 
     #[test]
-    fn screens_come_and_go_by_topic() {
+    fn screens_do_not_come_over_mqtt() {
         let mut a = app();
         let body = r#"{"widgets":[{"type":"gauge","label":"CO2","value":"812","max":2000}]}"#;
-        send(&mut a, 0, "home/herald/data/screen/air", body).unwrap();
-        assert!(
-            a.take_effects().is_empty(),
-            "already on the broker, not published again"
-        );
-        send(&mut a, 0, "home/herald/cmd/screen", "air").unwrap();
-        assert_eq!(a.view_name(a.view()), "air");
-        send(&mut a, 0, "home/herald/data/screen/air", "").unwrap();
-        send(&mut a, 0, "home/herald/data/screen/air", "").unwrap();
-        assert_eq!(
-            a.view(),
-            crate::model::ViewId::Home,
-            "removing it goes home"
-        );
+        let err = send(&mut a, 0, "home/herald/data/screen/air", body).unwrap_err();
+        assert_eq!(err.status, 404);
+        assert!(a.screens().named("air").is_none());
+    }
+
+    #[test]
+    fn displays_share_a_data_prefix() {
+        // Two displays, each with its own prefix, reading the same data.
+        let hall = Mqtt {
+            prefix: "home/hall".into(),
+            data_prefix: "home/shared".into(),
+        };
+        let office = Mqtt {
+            prefix: "home/office".into(),
+            data_prefix: "home/shared".into(),
+        };
+        let (mut a, mut b) = (app(), app());
+        for (mqtt, app) in [(&hall, &mut a), (&office, &mut b)] {
+            send_to(mqtt, app, 0, "home/shared/item/door", "Front door open").unwrap();
+            send_to(mqtt, app, 0, "home/shared/value/solar", "3.2").unwrap();
+            let weather = r#"{"temp":4.2,"condition":"rainy"}"#;
+            send_to(mqtt, app, 0, "home/shared/weather", weather).unwrap();
+            assert_eq!(app.feed()[0].id, "door");
+            assert!(app.values().get("solar").is_some());
+            assert!(app.weather().is_some());
+        }
+        // Commands stay with each display.
+        send_to(&hall, &mut a, 0, "home/hall/cmd/clear", "").unwrap();
+        assert!(a.feed().is_empty());
+        assert_eq!(b.feed().len(), 1, "the other display keeps its feed");
+        for topic in ["home/office/cmd/clear", "home/hall/data/item/x"] {
+            let err = send_to(&hall, &mut a, 0, topic, "x").unwrap_err();
+            assert_eq!(err.status, 404, "{topic}");
+        }
+
+        // The same prefix for both works too.
+        let same = Mqtt {
+            prefix: "herald".into(),
+            data_prefix: "herald".into(),
+        };
+        send_to(&same, &mut a, 0, "herald/item/door", "Front door open").unwrap();
+        assert_eq!(a.feed().len(), 1);
+        send_to(&same, &mut a, 0, "herald/cmd/clear", "").unwrap();
+        assert!(a.feed().is_empty());
     }
 
     #[test]
@@ -537,8 +597,8 @@ mod tests {
         assert!(subs.contains(&"zigbee2mqtt/plug".to_owned()));
         assert_eq!(
             subs.len(),
-            7,
-            "the usual five and two bound topics, once each"
+            6,
+            "the usual four and two bound topics, once each"
         );
 
         send(
@@ -568,7 +628,8 @@ mod tests {
     fn values_fill_screens_and_are_reported() {
         let mut a = app();
         let screen = r#"{"widgets":[{"type":"value","label":"Solar","value":"{solar}"}]}"#;
-        send(&mut a, 0, "home/herald/data/screen/power", screen).unwrap();
+        a.save_screen("power", serde_json::from_str(screen).unwrap())
+            .unwrap();
         let env = Env::default();
         assert_eq!(Report::Values.payload(&a, &env), r#"{"solar":false}"#);
         send(&mut a, 0, "home/herald/data/value/solar", "3.2").unwrap();
@@ -604,7 +665,8 @@ mod tests {
             ("home/heraldx/item/x", r#"{"text":"x"}"#, 404),
             ("home/herald/data/item/a b", r#"{"text":"x"}"#, 400),
             ("home/herald/data/item/x", r#"{"text": broken"#, 400),
-            ("home/herald/data/screen/x", r#"{"widgets":[]}"#, 400),
+            // Screens are saved on the device, not sent.
+            ("home/herald/data/screen/x", r#"{"widgets":[]}"#, 404),
             ("home/herald/nope", "x", 404),
             ("home/herald/cmd/nope", "x", 404),
             ("home/herald/cmd/settings", r#"{"nope":1}"#, 400),
@@ -696,12 +758,10 @@ mod tests {
             [
                 "herald/data/item/+",
                 "herald/data/value/+",
-                "herald/data/screen/+",
                 "herald/data/weather",
                 "herald/cmd/+",
             ]
         );
-        assert_eq!(c.screen_topic("air"), "herald/data/screen/air");
         assert_eq!(c.status_topic(), "herald/state/status");
         assert_eq!(c.error_topic(), "herald/state/error");
         assert_eq!(c.log_topic(), "herald/state/log");
@@ -710,6 +770,20 @@ mod tests {
             c.old_topics(),
             ["herald/state", "herald/status", "herald/state/hall/status"]
         );
+
+        s.mqtt_prefix = "hall".into();
+        s.mqtt_data_prefix = "home/shared".into();
+        let c = Config::from_settings(&s).unwrap();
+        assert_eq!(
+            c.subscriptions(),
+            [
+                "home/shared/item/+",
+                "home/shared/value/+",
+                "home/shared/weather",
+                "hall/cmd/+",
+            ]
+        );
+        assert_eq!(c.status_topic(), "hall/state/status");
     }
 
     #[test]

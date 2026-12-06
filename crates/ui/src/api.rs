@@ -288,12 +288,8 @@ fn decode_resource(req: &Request<'_>, path: &str) -> Option<Result<Command, Reje
         "PUT" | "POST" => parse_json(req.body).map(|screen| Command::PutScreen {
             name: name.into(),
             screen,
-            save: true,
         }),
-        "DELETE" => Ok(Command::DeleteScreen {
-            name: name.into(),
-            save: true,
-        }),
+        "DELETE" => Ok(Command::DeleteScreen(name.into())),
         _ => Err(reject(405, "method not allowed")),
     })
 }
@@ -523,42 +519,14 @@ mod tests {
     }
 
     #[test]
-    fn saving_takes_over_pushed_screens_and_keeps_to_the_budget() {
-        use crate::mqtt::{Config, Message};
+    fn saved_screens_keep_to_the_budget() {
         let mut a = app();
-        let settings = crate::Settings {
-            mqtt_host: "broker".into(),
-            ..crate::Settings::default()
-        };
-        let mqtt = Config::from_settings(&settings).unwrap().transport();
-        let push = |a: &mut App, body: &str| {
-            let msg = Message {
-                topic: "herald/data/screen/air",
-                payload: body.as_bytes(),
-            };
-            crate::command::handle(&mqtt, a, &Env::default(), &msg)
-        };
-        let body = r#"{"widgets":[{"type":"value","value":"{co2}"}]}"#;
-        push(&mut a, body).unwrap();
-        assert!(a.screens().named("air").is_some_and(|e| !e.saved));
-        assert_eq!(call(&mut a, 0, "PUT", "/api/screens/air", body).0, 200);
-        assert_eq!(
-            a.take_effects(),
-            [
-                Effect::SaveScreens,
-                Effect::ClearPushedScreen { name: "air".into() }
-            ],
-            "taken over: saved, and the retained message cleared"
-        );
-        assert_eq!(push(&mut a, body).unwrap_err().status, 409);
-        push(&mut a, "").unwrap();
-        assert!(
-            a.screens().named("air").is_some(),
-            "the cleared retained message does not remove it"
-        );
-
         let lifetime = r#"{"lifetime":60,"widgets":[{"type":"clock"}]}"#;
-        assert_eq!(call(&mut a, 0, "PUT", "/api/screens/temp", lifetime).0, 400);
+        assert_eq!(
+            call(&mut a, 0, "PUT", "/api/screens/temp", lifetime).0,
+            400,
+            "screens stay until deleted"
+        );
         let long = format!(
             r#"{{"widgets":[{{"type":"text","text":"{}"}}]}}"#,
             "x".repeat(120)
@@ -570,12 +538,17 @@ mod tests {
         assert_eq!(status, 200, "seven short screens fit");
         let huge = format!(
             r#"{{"widgets":[{}]}}"#,
-            vec![format!(r#"{{"type":"text","text":"{}"}}"#, "x".repeat(120)); 6].join(",")
+            vec![format!(r#"{{"type":"text","text":"{}"}}"#, "x".repeat(120)); 12].join(",")
         );
-        let big: Vec<u16> = (0..8)
-            .map(|i| call(&mut a, 0, "PUT", &format!("/api/screens/s{i}"), &huge).0)
-            .collect();
-        assert!(big.contains(&400), "the budget runs out: {big:?}");
+        let refused = (0..7)
+            .map(|i| call(&mut a, 0, "PUT", &format!("/api/screens/s{i}"), &huge))
+            .find(|(status, _)| *status == 400)
+            .unwrap_or_else(|| panic!("the budget runs out"));
+        assert!(
+            refused.1["error"].as_str().unwrap_or("").contains("KB"),
+            "{:?}",
+            refused.1
+        );
     }
 
     #[test]
@@ -691,7 +664,7 @@ mod tests {
                 .restore_screens(&a.saved_screens_json())
                 .is_empty()
         );
-        assert!(restarted.screens().named("energy").is_some_and(|e| e.saved));
+        assert!(restarted.screens().named("energy").is_some());
         let (_, screens) = call(&mut a, 0, "GET", "/api/screens", "");
         assert_eq!(screens["energy"]["title"], "Energy");
         let (_, state) = call(&mut a, 0, "GET", "/api/state", "");

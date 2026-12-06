@@ -86,12 +86,6 @@ impl MqttLink {
                 Err(e) => log::warn!("MQTT subscribe failed: {e:#}"),
             }
         }
-        for name in shared.take_outbox() {
-            let topic = r.config.screen_topic(&name);
-            if let Err(e) = r.client.enqueue(&topic, QoS::AtLeastOnce, true, &[]) {
-                log::warn!("MQTT clearing screen {name} failed: {e}");
-            }
-        }
         for line in ui::logbuf::take_pending() {
             // Not logged on failure: that would queue another line.
             let _ = r.client.enqueue(

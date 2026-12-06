@@ -57,19 +57,14 @@ pub enum Command {
         on: bool,
     },
     GetScreens,
-    /// Adds or replaces a custom screen: saved on the device when it came
-    /// over HTTP (`save`), kept in RAM when pushed over MQTT.
+    /// Adds or replaces a custom screen, saved on the device.
     PutScreen {
         name: String,
         /// The JSON as sent; its text may hold placeholders.
         screen: Value,
-        save: bool,
     },
-    /// Removes a screen; `save` as for [`Command::PutScreen`].
-    DeleteScreen {
-        name: String,
-        save: bool,
-    },
+    /// Removes a custom screen, or the edits of a built-in page.
+    DeleteScreen(String),
     GetValues,
     /// The built-in pages as screens for this layout, to start editing.
     GetDefaults,
@@ -334,10 +329,12 @@ pub fn execute(app: &mut App, env: &Env, command: Command) -> Result<Reply, Reje
             }
             ok()
         }
-        Command::PutScreen { name, screen, save } => {
-            return put_screen(app, env, &name, screen, save).map(Reply::Json);
+        Command::PutScreen { name, screen } => return put_screen(app, &name, screen),
+        Command::DeleteScreen(name) => {
+            // Idempotent, like deleting an item.
+            app.remove_screen(&name);
+            ok()
         }
-        Command::DeleteScreen { name, save } => delete_screen(app, name, save),
         Command::Restart => {
             app.push_effect(Effect::Restart);
             ok()
@@ -348,50 +345,15 @@ pub fn execute(app: &mut App, env: &Env, command: Command) -> Result<Reply, Reje
     Ok(Reply::Json(json!({ "ok": done })))
 }
 
-/// Removes a screen. Idempotent: clearing a screen on the broker echoes
-/// back here. An MQTT message never removes a saved screen: clearing the
-/// retained message after a takeover arrives here too. Deleting an edited
-/// built-in page brings back the page as made.
-fn delete_screen(app: &mut App, name: String, save: bool) -> Value {
-    if save && app.is_edited(&name) {
-        app.remove_screen(&name);
-        return ok();
-    }
-    match app.screens().named(&name).map(|e| e.saved) {
-        Some(true) if !save => {}
-        Some(saved) => {
-            app.remove_screen(&name);
-            if save && !saved {
-                app.push_effect(Effect::ClearPushedScreen { name });
-            }
-        }
-        None => {}
-    }
-    ok()
-}
-
-fn put_screen(
-    app: &mut App,
-    env: &Env,
-    name: &str,
-    template: Value,
-    save: bool,
-) -> Result<Value, Rejection> {
-    if save {
-        let bytes = app
-            .save_screen(name, template, env.now_ms)
-            .map_err(|e| reject(400, e))?;
-        Ok(json!({
-            "ok": true,
-            "saved_bytes": bytes,
-            "saved_max": crate::app::SAVED_SCREENS_MAX,
-        }))
-    } else {
-        let saved = app.screens().named(name).is_some_and(|e| e.saved);
-        app.push_screen(name, template, env.now_ms)
-            .map_err(|e| reject(if saved { 409 } else { 400 }, e))?;
-        Ok(json!({ "ok": true }))
-    }
+fn put_screen(app: &mut App, name: &str, template: Value) -> Result<Reply, Rejection> {
+    let bytes = app
+        .save_screen(name, template)
+        .map_err(|e| reject(400, e))?;
+    Ok(Reply::Json(json!({
+        "ok": true,
+        "saved_bytes": bytes,
+        "saved_max": crate::app::SAVED_SCREENS_MAX,
+    })))
 }
 
 fn patch_settings(app: &mut App, patch: Map<String, Value>) -> Result<Value, Rejection> {
@@ -589,7 +551,7 @@ pub fn state(app: &App, env: &Env) -> Value {
         .into_iter()
         .map(|v| json!({ "name": app.view_name(v), "custom": v.built_in_name().is_none() }))
         .collect();
-    json!({
+    let mut state = json!({
         "version": crate::VERSION,
         "uptime_s": env.now_ms / 1000,
         "view": app.view_name(current),
@@ -637,7 +599,10 @@ pub fn state(app: &App, env: &Env) -> Value {
                 "min_c": round1(d.min_c), "max_c": round1(d.max_c),
             })).collect::<Vec<_>>(),
         })),
-    })
+    });
+    // Apart, as the literal above is as long as `json!` allows.
+    state["data_prefix"] = json!(s.data_prefix());
+    state
 }
 
 #[cfg(test)]

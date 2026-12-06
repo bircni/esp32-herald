@@ -52,7 +52,7 @@ costs nothing; all rendering happens in the browser.
 | Forecast | Temperature curve and rain chance for the next 12 hours, cards for four days |
 | Calendar | Weekday and date, ISO week, the month grid, sunrise, sunset and daylight |
 | Your screens | Custom screens, ordered by name |
-| Info | Address, WiFi, MQTT, topic prefix, battery, firmware, language, theme. Last in the page order, reached with the buttons or the web app, never by rotation, and without a dot |
+| Info | Address, WiFi, MQTT, device prefix, battery, firmware, language, theme. Last in the page order, reached with the buttons or the web app, never by rotation, and without a dot |
 
 Home, forecast and calendar can be edited like your own screens (web app:
 Screens); until then they are drawn as made. Deleting an edited page brings
@@ -78,9 +78,8 @@ it for `sleep_secs` (at least 30 s); a touch on a dark screen only wakes it.
 Screens made in the web app (or sent with `PUT /api/screens/<name>`) are
 saved on the device, 10 KB for all of them. Write `{key}` where a value goes
 and publish the values (see [Values and placeholders](mqtt-and-http.md#values-and-placeholders));
-a screen's layout is sent once. Screens can also be pushed whole as MQTT
-messages on `<prefix>/data/screen/<name>`, kept in RAM, where `lifetime`
-(seconds) removes a screen that is not updated.
+a screen's layout is saved once. Screens are each display's own setup and do
+not come over MQTT; only their values do.
 
 A screen has an optional title and 1 to 12 widgets, laid out by count (1
 full, 2 side by side, 3 in a row, 4 as 2x2, 5–6 as 3x2, more in rows of
@@ -90,7 +89,7 @@ row. `"frame": false` drops a widget's card. Up to 8 screens; names are
 `a-z 0-9 - _`, and not the name of a built-in view.
 
 ```json
-{"title": "Energy", "lifetime": 900, "widgets": [
+{"title": "Energy", "widgets": [
   {"type": "value", "label": "Solar now", "value": 3.2, "unit": "kW", "color": "yellow"},
   {"type": "gauge", "label": "Battery", "value": 64, "unit": "%",
    "zones": [{"to": 20, "color": "red"}, {"to": 100, "color": "green"}]},
