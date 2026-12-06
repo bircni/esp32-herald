@@ -1,5 +1,6 @@
 //! Gzips the web app at build time, so the device serves ~12 KB instead of
 //! ~45 KB, and derives an `ETag` from its content so reloads cost nothing.
+//! Also works out the version the build reports (see the `version` crate).
 
 use std::{
     env, fs,
@@ -16,6 +17,7 @@ fn fnv(bytes: &[u8]) -> u64 {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    version::emit(env!("CARGO_PKG_VERSION"));
     let src = Path::new("web/index.html");
     println!("cargo::rerun-if-changed={}", src.display());
     let html = fs::read(src)?;

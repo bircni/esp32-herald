@@ -3,6 +3,7 @@
 //! the log, and the main loop. A board crate provides a [`Board`] (pins, display,
 //! input, outputs) and calls [`start`] and [`run`].
 
+mod app_desc;
 mod logger;
 mod mqtt;
 mod net;

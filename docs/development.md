@@ -32,6 +32,7 @@ the controller driver (a `herald_epaper::Panel`) and the pins.
 |---|---|
 | `crates/ui` | All logic and rendering, hardware-free: views, custom screens, gestures, feed, rotation, night mode, weather, HTTP API, MQTT, the web app |
 | `crates/simulator` | Runs `ui` in a desktop window (or headless) and serves the API on localhost |
+| `crates/version` | Works out the version a build reports, for build scripts |
 | `firmware/core` | `herald-esp`, shared by every board: WiFi and setup mode, the HTTP server, MQTT, storage, OTA, the log and the main loop |
 | `firmware/boards/<board>` | One crate per board: pins, display driver, input and outputs, its `sdkconfig.defaults` and partition table |
 | `firmware/Makefile` | One command per board: `make build-<board>`, `clippy-`, `flash-`, `image-`, `ota-` |
@@ -99,6 +100,15 @@ make ota-freenove-35 HOST=herald.local TOKEN=...   # TOKEN only if one is set
 The device writes it into the other slot and restarts. If the new firmware never
 connects to WiFi, the bootloader goes back to the previous one.
 
+The version a build reports (System page, `/api/state`, MQTT, the menu, the
+boot log and the app description in the image) says which code it is. Only
+a release reports the plain version, `0.2.0`. Any other build reports
+`0.2.0-dev+g1a2b3c4`, the commit it was built from, with `.dirty` at the
+end if tracked files had uncommitted changes, or `0.2.0-dev` when built
+without git (from a source archive). Both are SemVer pre-releases, so they
+sort before `0.2.0`. The `ui` crate's build script asks git, and asks again
+after every commit, change of branch, new tag or edit to a tracked file.
+
 ## Releasing
 
 Versions follow [Semantic Versioning](https://semver.org) and commits (squash
@@ -126,6 +136,12 @@ pre-release, `:latest`. It stops if the tag and the versions in `Cargo.toml`
 disagree. The image package starts out private on GitHub: after its first
 release, make it public in the package settings. Every push to `main` whose
 tests pass also publishes the hub image as `:nightly`.
+
+The release images, firmware and hub alike, report the plain version
+because CI builds them with `HERALD_VERSION` set to the tag's version
+(`0.2.0`); the nightly hub image reports `0.2.0-dev+g<commit>`. Locally, a clean
+checkout of the tag `v0.2.0` reports `0.2.0` as well; set `HERALD_VERSION`
+only for a real release.
 
 ## Testing
 

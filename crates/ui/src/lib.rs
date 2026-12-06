@@ -39,4 +39,10 @@ pub use model::{
 };
 pub use profile::Profile;
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The version this build reports.
+///
+/// `0.2.0` for a release, otherwise a pre-release naming the commit, such
+/// as `0.2.0-dev+g1a2b3c4` (`.dirty` with uncommitted changes), or
+/// `0.2.0-dev` when built without git. Worked out by the `version` crate in
+/// the build script.
+pub const VERSION: &str = env!("HERALD_BUILD_VERSION");

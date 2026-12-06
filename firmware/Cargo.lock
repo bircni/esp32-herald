@@ -850,6 +850,7 @@ name = "herald-esp"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "const_format",
  "esp-idf-svc",
  "log",
  "serde",
@@ -1601,6 +1602,7 @@ dependencies = [
  "serde",
  "serde_json",
  "u8g2-fonts",
+ "version",
 ]
 
 [[package]]
@@ -1623,6 +1625,10 @@ name = "unicode-xid"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
+
+[[package]]
+name = "version"
+version = "0.2.0"
 
 [[package]]
 name = "version_check"

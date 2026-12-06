@@ -35,6 +35,10 @@ ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc \
 
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
+# The version the hub reports. The build has no git to ask, so without it
+# the hub says it is a development build (0.2.0-dev); CI passes the release
+# version, or the commit for the nightly image.
+ARG HERALD_VERSION=
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target,sharing=locked \
     triple="$(cat /triple)" \
