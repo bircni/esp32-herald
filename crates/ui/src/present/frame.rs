@@ -432,4 +432,21 @@ mod tests {
             "turning the display needs a full refresh"
         );
     }
+
+    /// Pixelated scaling drops whole pixel columns when it shrinks a
+    /// picture, and the 1 px card borders with them. The web app may only
+    /// enlarge that way: the class `crisp` is set where the picture is
+    /// enlarged, and the 32 px icon canvas is always shown at 96 px.
+    #[test]
+    fn the_web_app_shrinks_the_picture_smoothly() {
+        let html = include_str!("../../web/index.html");
+        let rest = html
+            .replace(".screen.framed img.crisp{image-rendering:pixelated}", "")
+            .replace("width:96px;height:96px;image-rendering:pixelated", "");
+        assert!(
+            !rest.contains("pixelated"),
+            "pixelated scaling where the picture may shrink"
+        );
+        assert!(html.contains(r#"classList.toggle("crisp","#));
+    }
 }
