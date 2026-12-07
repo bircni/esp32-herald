@@ -362,7 +362,9 @@ const andList=a=>a.length<2?a.join(""):a.slice(0,-1).join(", ")+" and "+a[a.leng
 // Lists and maps, edited on the display itself; "secrets" is the hub's note on what is set.
 const ELSEWHERE=new Set(["rotate_views","hidden","bindings","secrets"]);
 
-// Requests
+// Requests. The hub's paths are relative, so the page also works behind a proxy that serves
+// it under a sub-path (https://host/herald-hub/). A display's own paths stay absolute: they
+// go after api/displays/<id>, or to the displays in a bulk request.
 let token="";try{token=localStorage.getItem("herald-hub-token")||""}catch(e){}
 let tokenWait=null;
 async function api(method,path,body){
@@ -377,7 +379,7 @@ async function api(method,path,body){
 }
 function askToken(){if(!tokenWait)tokenWait=new Promise(res=>{const dl=$("tokdlg");$("tok").value="";dl.showModal();const done=ok=>{dl.close();tokenWait=null;res(ok)};$("tok-ok").onclick=()=>{token=$("tok").value.trim();try{localStorage.setItem("herald-hub-token",token)}catch(e){}done(true)};$("tok-cancel").onclick=()=>done(false)});return tokenWait}
 let toastT;function toast(m){let t=document.querySelector(".toast");if(!t){t=document.createElement("div");t.className="toast";t.setAttribute("role","status");document.body.append(t)}t.textContent=m;clearTimeout(toastT);toastT=setTimeout(()=>t.remove(),2600)}
-const dpath=(id,p)=>`/api/displays/${encodeURIComponent(id)}${p||""}`;
+const dpath=(id,p)=>`api/displays/${encodeURIComponent(id)}${p||""}`;
 
 // The outline of a display's screen, to scale: tall for upright e-paper, wide for a TFT. Dashed: not in the hub.
 function glyph(dev,found,big){
@@ -389,7 +391,7 @@ const screenText=dev=>dev&&dev.width?`${dev.width} × ${dev.height}, ${dev.color
 // Shared state: the displays in the hub, the ones found, and the page shown.
 let D=[],page="displays",cur=null,hubInfo=null;
 async function loadList(){
-  try{const r=await api("GET","/api/displays");D=r.displays||[];renderList();renderFound();renderTargets();setFoot()}
+  try{const r=await api("GET","api/displays");D=r.displays||[];renderList();renderFound();renderTargets();setFoot()}
   catch(e){setFoot(e.message)}
 }
 function setFoot(err){const on=D.filter(d=>d.online).length;$("foot").innerHTML=(err?`<span class="st"><span class="dot bad"></span>${esc(err)}</span>`:`<span class="st"><span class="dot ${on===D.length?"ok":"warn"}"></span>${on} of ${D.length} online</span>`)+(hubInfo?`<span>Hub ${esc(hubInfo.version)}</span>`:"")}
@@ -421,7 +423,7 @@ async function addDisplay(force){
   const host=$("a-host").value.trim();$("a-err").textContent="";$("a-force").hidden=true;
   if(!host){$("a-err").textContent="Enter a host name or address";return}
   $("a-add").disabled=true;
-  try{const d=await api("POST","/api/displays",{host,name:$("a-name").value.trim(),token:$("a-token").value.trim(),force:!!force});
+  try{const d=await api("POST","api/displays",{host,name:$("a-name").value.trim(),token:$("a-token").value.trim(),force:!!force});
     for(const id of["a-host","a-name","a-token"])$(id).value="";toast(`Added ${d.name}`);await loadList()}
   catch(e){$("a-err").textContent=e.message;$("a-force").hidden=!(e.status===502||e.status===422)}
   finally{$("a-add").disabled=false}
@@ -434,13 +436,13 @@ let found=[],searching=false,searched=0,searchErr="",searchHow="",mdnsOn=null;
 const newFound=()=>found.filter(f=>!f.known&&!D.some(d=>d.host===f.host||d.host===f.address));
 async function discoverInfo(){
   if(mdnsOn!==null)return;
-  try{const r=await api("GET","/api/discover");mdnsOn=!!r.mdns;$("f-subnets").innerHTML=(r.subnets||[]).map(s=>`<option value="${esc(s)}">`).join("");if(!$("f-subnet").value&&r.subnets&&r.subnets.length)$("f-subnet").value=r.subnets[0]}
+  try{const r=await api("GET","api/discover");mdnsOn=!!r.mdns;$("f-subnets").innerHTML=(r.subnets||[]).map(s=>`<option value="${esc(s)}">`).join("");if(!$("f-subnet").value&&r.subnets&&r.subnets.length)$("f-subnet").value=r.subnets[0]}
   catch(e){mdnsOn=false}
 }
 async function search(body){
   if(searching)return;
   searching=true;searchErr="";$("f-go").disabled=$("f-scan-go").disabled=true;renderFound();
-  try{const r=await api("POST","/api/discover",body);found=r.found||[];searched=Date.now();searchHow=body.scan?"Scanned "+(body.subnet||"the hub's networks"):"Over mDNS"}
+  try{const r=await api("POST","api/discover",body);found=r.found||[];searched=Date.now();searchHow=body.scan?"Scanned "+(body.subnet||"the hub's networks"):"Over mDNS"}
   catch(e){searchErr=e.message}
   finally{searching=false;$("f-go").disabled=$("f-scan-go").disabled=false;renderFound();renderCount()}
 }
@@ -473,13 +475,13 @@ let adding=null;
 async function addFound(f,btn){
   if(f.token_required){openAdd(f);return}
   btn.disabled=true;
-  try{const d=await api("POST","/api/displays",{host:f.host,name:f.name||""});f.known=d.id;toast(`Added ${d.name}`);await loadList()}
+  try{const d=await api("POST","api/displays",{host:f.host,name:f.name||""});f.known=d.id;toast(`Added ${d.name}`);await loadList()}
   catch(e){toast(e.message);btn.disabled=false}
 }
 function openAdd(f){adding=f;$("ad-title").textContent=f.name||f.host;$("ad-host").textContent=`${f.host} asks for its access token.`;$("ad-name").value=f.name||"";$("ad-token").value="";$("ad-err").textContent="";$("adddlg").showModal();$("ad-token").focus()}
 $("ad-cancel").onclick=()=>$("adddlg").close();
 $("ad-ok").onclick=async()=>{
-  try{const d=await api("POST","/api/displays",{host:adding.host,name:$("ad-name").value.trim(),token:$("ad-token").value.trim()});
+  try{const d=await api("POST","api/displays",{host:adding.host,name:$("ad-name").value.trim(),token:$("ad-token").value.trim()});
     adding.known=d.id;$("adddlg").close();toast(`Added ${d.name}`);loadList()}
   catch(e){$("ad-err").textContent=e.message}
 };
@@ -705,7 +707,7 @@ async function bulk(btn,box,title,path,body){
 $("m-apply").onclick=()=>{
   const s={};for(const k of ticked())s[k]=readField($("m-"+k));
   if(!Object.keys(s).length){toast("Tick at least one setting");return}
-  bulk("m-apply","m-set-res","Settings","/api/bulk/settings",{targets:targets(),settings:s});
+  bulk("m-apply","m-set-res","Settings","api/bulk/settings",{targets:targets(),settings:s});
 };
 async function loadSourceScreens(want){
   const id=$("m-src").value,sel=$("m-scr");if(!id){sel.innerHTML="";return}
@@ -715,8 +717,8 @@ async function loadSourceScreens(want){
 }
 $("m-src").onchange=()=>loadSourceScreens();
 $("m-copy").onclick=()=>{const name=$("m-scr").value;if(!name){toast("Choose a screen");return}
-  bulk("m-copy","m-copy-res",`Copy of ${name}`,"/api/bulk/screen",{targets:targets().filter(t=>t!==$("m-src").value),source:$("m-src").value,name})};
-const send=(btn,title,method,path,body)=>bulk(btn,"m-act-res",title,"/api/bulk/request",{targets:targets(),method,path,body});
+  bulk("m-copy","m-copy-res",`Copy of ${name}`,"api/bulk/screen",{targets:targets().filter(t=>t!==$("m-src").value),source:$("m-src").value,name})};
+const send=(btn,title,method,path,body)=>bulk(btn,"m-act-res",title,"api/bulk/request",{targets:targets(),method,path,body});
 $("m-show").onclick=()=>send("m-show",`Show ${$("m-view").value}`,"POST","/api/view",{view:$("m-view").value});
 $("m-on").onclick=()=>send("m-on","Turn on","POST","/api/display",{on:true});
 $("m-off").onclick=()=>send("m-off","Turn off","POST","/api/display",{on:false});
@@ -739,7 +741,7 @@ function route(){
 addEventListener("hashchange",route);
 setInterval(()=>{if(document.hidden)return;if(page==="display")pollDisplay(false);else{loadList();if(page==="displays")renderFound()}},4000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)(page==="display"?pollDisplay(false):loadList())});
-(async()=>{try{hubInfo=await(await fetch("/api/hub")).json()}catch(e){}await loadList();route()})();
+(async()=>{try{hubInfo=await(await fetch("api/hub")).json()}catch(e){}await loadList();route()})();
 </script>
 </body>
 </html>

@@ -767,6 +767,24 @@ mod tests {
         assert!(PAGE.contains(r#"classList.toggle("crisp","#));
     }
 
+    /// Behind a proxy that serves the hub under a sub-path
+    /// (`https://host/herald-hub/`), the page only reaches the hub when it
+    /// asks with relative paths: `/api/displays` would go to the root of the
+    /// host. A display's own paths (`/api/view`) stay absolute, as they go
+    /// after `api/displays/<id>`.
+    #[test]
+    fn the_page_asks_the_hub_with_relative_paths() {
+        for route in ["/api/hub", "/api/displays", "/api/discover", "/api/bulk/"] {
+            for quote in ['"', '\'', '`'] {
+                assert!(
+                    !PAGE.contains(&format!("{quote}{route}")),
+                    "{route} from the root of the host"
+                );
+            }
+        }
+        assert!(PAGE.contains(r#"api("GET","api/displays")"#));
+    }
+
     #[test]
     fn the_page_is_cached_by_etag() {
         let t = hub("page", "");
