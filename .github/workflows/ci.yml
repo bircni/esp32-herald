@@ -59,6 +59,9 @@ jobs:
   firmware:
     name: Firmware (${{ matrix.board }})
     runs-on: ubuntu-latest
+    # Read only: the token goes to the toolchain installer below.
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -70,8 +73,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # The Xtensa Rust fork, named "esp" as firmware/rust-toolchain.toml
-      # expects, with ldproxy for the std targets.
+      # expects, with ldproxy for the std targets. espup asks the GitHub API
+      # for the latest version: without a token, runners on the same address
+      # share 60 requests an hour, and the job fails when they are used up.
       - uses: esp-rs/xtensa-toolchain@v1.7.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           default: true
           buildtargets: esp32,esp32s3
