@@ -109,6 +109,22 @@ and open `http://localhost:8090/`.
 
 A flag wins over its variable.
 
+### Behind a reverse proxy
+
+The web app asks the hub with relative paths, so a reverse proxy can serve
+it under a sub-path, as long as it strips the prefix before passing requests
+on. With Caddy:
+
+```caddyfile
+redir /herald-hub /herald-hub/
+handle_path /herald-hub/* {
+	reverse_proxy hub:8090
+}
+```
+
+The redirect matters: at `/herald-hub` without the trailing slash, the
+browser would resolve the web app's paths against the root of the host.
+
 ## Finding displays
 
 Displays announce themselves over mDNS as `<host name>.local` with an
